@@ -1,6 +1,7 @@
 using GridWise.Api.Data;
 using GridWise.Api.Identity;
 using GridWise.Api.Sites;
+using GridWise.Api.Tariffs;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,7 +9,7 @@ namespace GridWise.Api.Seeding;
 
 /// <summary>
 /// Creates two fictional organizations, one demo user per role and a few
-/// buildings with meters. Running it
+/// buildings with meters and time-of-use tariffs. Running it
 /// again changes nothing that already exists. Emails use the reserved
 /// <c>.test</c> domain so they can never reach a real mailbox.
 /// </summary>
@@ -40,6 +41,39 @@ public sealed class DemoSeeder(GridWiseDbContext db, IPasswordHasher<AppUser> ha
         ("harbor-demo", "Quarry Works", "America/Bogota", 3800, [("GW-QW-MAIN-01", "main"), ("GW-QW-HVAC-01", "hvac")]),
         ("lantern-estates", "Lantern House", "Europe/London", 2900, [("GW-LH-MAIN-01", "main"), ("GW-LH-HVAC-01", "hvac")]),
     ];
+
+    private const int Weekdays = 0b001_1111;
+    private const int Weekend = 0b110_0000;
+
+    /// <summary>
+    /// Fictional tariffs (prices are illustrative, not any supplier's), each
+    /// assigned to one demo building from 2026-01-01.
+    /// </summary>
+    public static readonly (string Slug, string Name, string Currency, string Building, PeriodSpec[] Periods)[] Tariffs =
+    [
+        ("harbor-demo", "Harbor Time-of-Use 2026", "EUR", "Harbor Hall",
+        [
+            new("valley", Weekdays, 0, 8 * 60, 0.0821m),
+            new("shoulder", Weekdays, 8 * 60, 10 * 60, 0.1314m),
+            new("peak", Weekdays, 10 * 60, 14 * 60, 0.2236m),
+            new("shoulder", Weekdays, 14 * 60, 18 * 60, 0.1314m),
+            new("peak", Weekdays, 18 * 60, 22 * 60, 0.2236m),
+            new("valley", Weekdays, 22 * 60, 24 * 60, 0.0821m),
+            new("valley", Weekend, 0, 24 * 60, 0.0821m),
+        ]),
+        ("harbor-demo", "Quarry Flat Rate 2026", "COP", "Quarry Works",
+        [
+            new("flat", TariffDays.AllDays, 0, 24 * 60, 780.5m),
+        ]),
+        ("lantern-estates", "Lantern Night Saver 2026", "GBP", "Lantern House",
+        [
+            new("day", TariffDays.AllDays, 0, 30, 0.2715m),
+            new("night", TariffDays.AllDays, 30, 7 * 60 + 30, 0.1342m),
+            new("day", TariffDays.AllDays, 7 * 60 + 30, 24 * 60, 0.2715m),
+        ]),
+    ];
+
+    public static readonly DateOnly TariffsEffectiveFrom = new(2026, 1, 1);
 
     public async Task<int> SeedAsync(string password, CancellationToken ct)
     {
@@ -112,6 +146,56 @@ public sealed class DemoSeeder(GridWiseDbContext db, IPasswordHasher<AppUser> ha
                     Serial = serial,
                     Kind = kind,
                     IntervalMinutes = SiteEndpoints.DefaultIntervalMinutes,
+                });
+                created++;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        created += await SeedTariffsAsync(organizations, ct);
+        return created;
+    }
+
+    private async Task<int> SeedTariffsAsync(Dictionary<string, Organization> organizations, CancellationToken ct)
+    {
+        var created = 0;
+        foreach (var (slug, name, currency, buildingName, periods) in Tariffs)
+        {
+            var organization = organizations[slug];
+            var tariff = await db.Tariffs.SingleOrDefaultAsync(t => t.OrganizationId == organization.Id && t.Name == name, ct);
+            if (tariff is null)
+            {
+                tariff = new Tariff { OrganizationId = organization.Id, Name = name, Currency = currency };
+                for (var i = 0; i < periods.Length; i++)
+                {
+                    var p = periods[i];
+                    tariff.Periods.Add(new TariffPeriod
+                    {
+                        TariffId = tariff.Id,
+                        Position = i,
+                        Name = p.Name,
+                        DaysMask = p.DaysMask,
+                        StartMinute = p.StartMinute,
+                        EndMinute = p.EndMinute,
+                        RatePerKwh = p.RatePerKwh,
+                    });
+                }
+                db.Tariffs.Add(tariff);
+                created++;
+            }
+
+            var buildingId = await db.Buildings
+                .Where(b => b.OrganizationId == organization.Id && b.Name == buildingName)
+                .Select(b => b.Id)
+                .SingleAsync(ct);
+            if (!await db.BuildingTariffs.AnyAsync(a => a.BuildingId == buildingId && a.EffectiveFrom == TariffsEffectiveFrom, ct))
+            {
+                db.BuildingTariffs.Add(new BuildingTariff
+                {
+                    OrganizationId = organization.Id,
+                    BuildingId = buildingId,
+                    TariffId = tariff.Id,
+                    EffectiveFrom = TariffsEffectiveFrom,
                 });
                 created++;
             }
