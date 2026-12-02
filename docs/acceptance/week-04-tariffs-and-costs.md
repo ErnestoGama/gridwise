@@ -66,3 +66,20 @@ report follow. Each case is written as Given / When / Then.
 - When they use the tariff endpoints
 - Then the operator gets `403` on reads, analysts and managers read but get
   `403` on writes, and non-members get `404`
+
+**AC-04.11 — Costs follow the building's local days**
+- Given Harbor Hall readings at Monday 2026-06-15 08:00, 10:00 and Tuesday
+  00:00 Europe/Madrid, and one on Sunday 23:45
+- When an analyst asks for costs from 2026-06-15 to 2026-06-16
+- Then the Sunday reading is left out, the lines are valley/shoulder/peak, and
+  the total is 1.02 EUR (exact 1.0157, rounded once)
+
+**AC-04.12 — Unpriced energy is reported, not free**
+- Given a reading before the building's first tariff assignment
+- When costs are requested for that day
+- Then its energy is listed as unpriced and adds nothing to the cost
+
+**AC-04.13 — Cost access and ranges**
+- Operators get `403`, non-members and other organizations' buildings `404`;
+  missing, malformed, reversed or longer-than-92-day ranges are `422` on the
+  field

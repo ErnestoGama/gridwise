@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GridWise.Api.Costs;
 using GridWise.Api.Data;
 using GridWise.Api.Http;
 using GridWise.Api.Identity;
@@ -90,6 +91,7 @@ app.MapTelemetryEndpoints();
 app.MapQualityFlagEndpoints();
 app.MapReadingEndpoints();
 app.MapTariffEndpoints();
+app.MapCostEndpoints();
 app.MapHub<TelemetryHub>(TelemetryHub.Path, options =>
 {
     // A connection outlives its HTTP request; close it when the session cookie expires.

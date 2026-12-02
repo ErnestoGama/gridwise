@@ -257,6 +257,24 @@ can read; only admins create tariffs and assign them.
   otherwise). Tariffs and buildings of other organizations are reported as
   not found.
 
+### Energy costs
+
+`GET /v1/organizations/{id}/buildings/{buildingId}/costs?from=2026-06-01&to=2026-06-30`
+(analyst+) prices the building's readings with its tariff assignments.
+
+- `from`/`to` are building-local dates, both included, at most 92 days. The
+  response gives the UTC `windowStart`/`windowEnd` they cover (a day starts at
+  local midnight, or at the first local time after a skipped midnight).
+- Each reading is priced by the period at its start on the building's wall
+  clock, with the assignment in force on that local date. Readings before the
+  first assignment count as `unpricedEnergyKwh`, never as free; without any
+  assignment `currency` is `null`.
+- `totals`, `periods` (one line per tariff, period name and price, in tariff
+  order), `days` (every date in the range) and `meters` (every meter of the
+  building, with `expectedReadings` for the window). Energy is exact; costs are
+  rounded half away from zero to the currency's minor unit, and every total is
+  rounded from its exact sum, so rounded lines may not add up to the total.
+
 ## Errors
 
 Every error uses one envelope; `requestId` matches the `X-Request-ID` response
