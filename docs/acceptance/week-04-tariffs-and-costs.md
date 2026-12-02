@@ -83,3 +83,22 @@ report follow. Each case is written as Given / When / Then.
 - Operators get `403`, non-members and other organizations' buildings `404`;
   missing, malformed, reversed or longer-than-92-day ranges are `422` on the
   field
+
+**AC-04.14 — Cost report page**
+- Given an analyst of Harbor Demo on Harbor Hall's page
+- When they open "Energy costs" and pick 2026-06-15 to 2026-06-16
+- Then the URL holds the range, the dates read as Madrid local days, and the
+  cost, energy, period, day and meter figures are the API's (no rounding in
+  the browser); each meter shows stored against expected readings
+
+**AC-04.15 — Ranges are checked before asking**
+- Given the cost page
+- When the range is reversed or longer than 92 days
+- Then the field says why and no request is sent; a link with an invalid
+  range opens month to date at the building instead
+
+**AC-04.16 — Unpriced energy and access on the page**
+- Given readings before the building's first tariff
+- Then the page shows them as unpriced energy, highlighted, and not as cost
+- And operators see no cost link and get a role message on a direct link;
+  unknown buildings show "Building not found"

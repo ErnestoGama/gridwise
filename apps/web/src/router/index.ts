@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import BuildingDetailView from '@/views/BuildingDetailView.vue'
 import BuildingsView from '@/views/BuildingsView.vue'
+import CostReportView from '@/views/CostReportView.vue'
 import LiveDashboardView from '@/views/LiveDashboardView.vue'
 import LoginView from '@/views/LoginView.vue'
 import StatusView from '@/views/StatusView.vue'
@@ -35,6 +36,12 @@ const router = createRouter({
       path: '/organizations/:organizationId/buildings/:buildingId/live',
       name: 'building-live',
       component: LiveDashboardView,
+      props: true,
+    },
+    {
+      path: '/organizations/:organizationId/buildings/:buildingId/costs',
+      name: 'building-costs',
+      component: CostReportView,
       props: true,
     },
     { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },

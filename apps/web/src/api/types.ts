@@ -104,3 +104,60 @@ export interface ReadingsIngestedMessage {
   qualityFlagsChanged: boolean
   meters: { meterId: string; readings: LiveReading[] }[]
 }
+
+/** Totals of a cost report; costs are already rounded to the currency's minor unit by the API. */
+export interface CostTotals {
+  energyKwh: number
+  pricedEnergyKwh: number
+  unpricedEnergyKwh: number
+  cost: number
+  readings: number
+  unpricedReadings: number
+}
+
+export interface PeriodCost {
+  tariffId: string
+  tariffName: string
+  period: string
+  ratePerKwh: number
+  energyKwh: number
+  cost: number
+  readings: number
+}
+
+export interface DayCost {
+  /** Building-local date, YYYY-MM-DD. */
+  date: string
+  energyKwh: number
+  cost: number
+  unpricedEnergyKwh: number
+  readings: number
+}
+
+export interface MeterCost {
+  meterId: string
+  serial: string
+  kind: MeterKind
+  intervalMinutes: number
+  energyKwh: number
+  cost: number
+  unpricedEnergyKwh: number
+  readings: number
+  expectedReadings: number
+}
+
+/** `GET …/buildings/{id}/costs`: energy priced by the building's tariffs over local dates. */
+export interface BuildingCosts {
+  buildingId: string
+  timeZone: string
+  /** Null when no tariff is assigned to the building. */
+  currency: string | null
+  from: string
+  to: string
+  windowStart: string
+  windowEnd: string
+  totals: CostTotals
+  periods: PeriodCost[]
+  days: DayCost[]
+  meters: MeterCost[]
+}

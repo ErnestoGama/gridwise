@@ -12,6 +12,8 @@ const props = defineProps<{ organizationId: string; buildingId: string }>()
 const session = useSessionStore()
 const handleError = useApiErrors()
 const canCreate = computed(() => session.isAdmin(props.organizationId))
+// Costs are read by analysts and above, like tariffs.
+const canReadCosts = computed(() => session.hasRole(props.organizationId, 'analyst'))
 
 type State =
   | { kind: 'loading' }
@@ -113,6 +115,10 @@ watch(
       <h1 id="building-heading">{{ state.building.name }}</h1>
       <p>
         <RouterLink :to="{ name: 'building-live', params: { organizationId, buildingId } }">Live dashboard →</RouterLink>
+        <template v-if="canReadCosts">
+          ·
+          <RouterLink :to="{ name: 'building-costs', params: { organizationId, buildingId } }">Energy costs →</RouterLink>
+        </template>
       </p>
       <dl class="facts">
         <dt>Time zone</dt>
