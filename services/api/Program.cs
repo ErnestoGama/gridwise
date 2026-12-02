@@ -1,10 +1,12 @@
 using System.Text.Json;
+using GridWise.Api.Costs;
 using GridWise.Api.Data;
 using GridWise.Api.Http;
 using GridWise.Api.Identity;
 using GridWise.Api.Realtime;
 using GridWise.Api.Seeding;
 using GridWise.Api.Sites;
+using GridWise.Api.Tariffs;
 using GridWise.Api.Telemetry;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -88,6 +90,8 @@ app.MapSiteEndpoints();
 app.MapTelemetryEndpoints();
 app.MapQualityFlagEndpoints();
 app.MapReadingEndpoints();
+app.MapTariffEndpoints();
+app.MapCostEndpoints();
 app.MapHub<TelemetryHub>(TelemetryHub.Path, options =>
 {
     // A connection outlives its HTTP request; close it when the session cookie expires.

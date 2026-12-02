@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 
 import { UnauthenticatedError } from '@/api/client'
 import * as sites from '@/api/sites'
-import type { Me, Membership } from '@/api/types'
+import type { Me, Membership, Role } from '@/api/types'
 
 /** Signed-in user and their organizations. The session itself is an HttpOnly cookie. */
 export const useSessionStore = defineStore('session', () => {
@@ -55,5 +55,14 @@ export const useSessionStore = defineStore('session', () => {
     return membership(organizationId)?.role === 'admin'
   }
 
-  return { me, signedIn, ensureLoaded, signIn, signOut, forget, membership, isAdmin }
+  /** Same order as the API's roles: each role can do what the ones before it can. */
+  const ROLE_ORDER: readonly Role[] = ['operator', 'analyst', 'manager', 'admin']
+
+  /** True when the user's role in the organization is `role` or above. */
+  function hasRole(organizationId: string, role: Role): boolean {
+    const current = membership(organizationId)?.role
+    return current !== undefined && ROLE_ORDER.indexOf(current) >= ROLE_ORDER.indexOf(role)
+  }
+
+  return { me, signedIn, ensureLoaded, signIn, signOut, forget, membership, isAdmin, hasRole }
 })

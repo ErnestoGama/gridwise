@@ -225,6 +225,56 @@ dashboard reloads the building readings). A push
 that fails is logged with the batch and building IDs and does not fail the
 batch; the readings are stored either way.
 
+## Tariffs
+
+Time-of-use tariffs price energy by building-local day and time (see
+[ADR 0004](../../docs/adr/0004-time-of-use-tariffs.md)). Analysts and above
+can read; only admins create tariffs and assign them.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/v1/organizations/{id}/tariffs` | Name order, `limit`/`cursor` pages, `periodCount` |
+| `POST` | `/v1/organizations/{id}/tariffs` | `201`; `409 tariff_name_taken` |
+| `GET` | `/v1/organizations/{id}/tariffs/{tariffId}` | Tariff with its periods |
+| `GET` | `/v1/organizations/{id}/buildings/{buildingId}/tariff-assignments` | Newest `effectiveFrom` first |
+| `POST` | `/v1/organizations/{id}/buildings/{buildingId}/tariff-assignments` | `{ tariffId, effectiveFrom: "2026-07-01" }`; `409 tariff_assignment_exists` |
+
+```json
+{ "name": "Harbor Time-of-Use 2026", "currency": "EUR",
+  "periods": [{ "name": "peak", "days": ["mon", "tue", "wed", "thu", "fri"], "start": "10:00", "end": "14:00", "ratePerKwh": 0.2236 }, …] }
+```
+
+- Periods cover every quarter hour of the week exactly once; otherwise `422`
+  lists each gap and overlap under `periods`. A band past midnight is two
+  periods (`22:00`–`24:00` and `00:00`–`06:00`).
+- Times are `HH:mm` on a quarter hour; only `end` may be `24:00`. Prices are
+  exact decimals from 0 to 1000 with at most six places. Currencies: AUD, BRL,
+  CAD, CHF, COP, EUR, GBP, JPY, MXN, USD.
+- Tariffs cannot be edited; to change prices, create a new tariff and assign
+  it from a later date. The tariff in force on a local date is the assignment
+  with the latest `effectiveFrom` on or before it.
+- All of a building's assignments use one currency (`422` on `tariffId`
+  otherwise). Tariffs and buildings of other organizations are reported as
+  not found.
+
+### Energy costs
+
+`GET /v1/organizations/{id}/buildings/{buildingId}/costs?from=2026-06-01&to=2026-06-30`
+(analyst+) prices the building's readings with its tariff assignments.
+
+- `from`/`to` are building-local dates, both included, at most 92 days. The
+  response gives the UTC `windowStart`/`windowEnd` they cover (a day starts at
+  local midnight, or at the first local time after a skipped midnight).
+- Each reading is priced by the period at its start on the building's wall
+  clock, with the assignment in force on that local date. Readings before the
+  first assignment count as `unpricedEnergyKwh`, never as free; without any
+  assignment `currency` is `null`.
+- `totals`, `periods` (one line per tariff, period name and price, in tariff
+  order), `days` (every date in the range) and `meters` (every meter of the
+  building, with `expectedReadings` for the window). Energy is exact; costs are
+  rounded half away from zero to the currency's minor unit, and every total is
+  rounded from its exact sum, so rounded lines may not add up to the total.
+
 ## Errors
 
 Every error uses one envelope; `requestId` matches the `X-Request-ID` response
@@ -273,3 +323,10 @@ fingerprint, submitting user set to null if the user is removed) and
 `telemetry_batch_conflicts` (primary key `(batch_id, reading_index)`, code
 check, cascades with its batch). `Down` drops both tables; readings are not
 touched.
+
+Migration `AddTariffs` creates `tariffs` (unique name per organization,
+currency check), `tariff_periods` (key `(tariff_id, position)`,
+`numeric(12,6)` prices, day-mask/quarter-hour/price checks, a trigger that
+rejects updates) and `building_tariffs` (unique building + `effective_from`,
+composite foreign keys to the building and the tariff of the same
+organization).

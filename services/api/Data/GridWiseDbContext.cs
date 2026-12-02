@@ -1,5 +1,6 @@
 using GridWise.Api.Identity;
 using GridWise.Api.Sites;
+using GridWise.Api.Tariffs;
 using GridWise.Api.Telemetry;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,9 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<TelemetryBatch> TelemetryBatches => Set<TelemetryBatch>();
     public DbSet<TelemetryBatchConflict> TelemetryBatchConflicts => Set<TelemetryBatchConflict>();
     public DbSet<ReadingQualityFlag> ReadingQualityFlags => Set<ReadingQualityFlag>();
+    public DbSet<Tariff> Tariffs => Set<Tariff>();
+    public DbSet<TariffPeriod> TariffPeriods => Set<TariffPeriod>();
+    public DbSet<BuildingTariff> BuildingTariffs => Set<BuildingTariff>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GridWiseDbContext).Assembly);

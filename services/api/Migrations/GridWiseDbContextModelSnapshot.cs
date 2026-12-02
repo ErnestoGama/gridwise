@@ -275,6 +275,154 @@ namespace GridWise.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GridWise.Api.Tariffs.BuildingTariff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuildingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("building_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("TariffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tariff_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_building_tariffs");
+
+                    b.HasIndex("BuildingId", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ux_building_tariffs_building_effective_from");
+
+                    b.HasIndex("OrganizationId", "BuildingId")
+                        .HasDatabaseName("ix_building_tariffs_organization_building");
+
+                    b.HasIndex("OrganizationId", "TariffId")
+                        .HasDatabaseName("ix_building_tariffs_organization_tariff");
+
+                    b.ToTable("building_tariffs", t =>
+                        {
+                            t.HasCheckConstraint("ck_building_tariffs_effective_from", "effective_from BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Tariffs.Tariff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tariffs");
+
+                    b.HasAlternateKey("OrganizationId", "Id")
+                        .HasName("ak_tariffs_organization_id_id");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tariffs_organization_name");
+
+                    b.ToTable("tariffs", t =>
+                        {
+                            t.HasCheckConstraint("ck_tariffs_currency", "currency IN ('AUD', 'BRL', 'CAD', 'CHF', 'COP', 'EUR', 'GBP', 'JPY', 'MXN', 'USD')");
+
+                            t.HasCheckConstraint("ck_tariffs_name", "length(btrim(name)) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Tariffs.TariffPeriod", b =>
+                {
+                    b.Property<Guid>("TariffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tariff_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<int>("DaysMask")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_mask");
+
+                    b.Property<int>("EndMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("end_minute");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("RatePerKwh")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("numeric(12,6)")
+                        .HasColumnName("rate_per_kwh");
+
+                    b.Property<int>("StartMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("start_minute");
+
+                    b.HasKey("TariffId", "Position")
+                        .HasName("pk_tariff_periods");
+
+                    b.ToTable("tariff_periods", t =>
+                        {
+                            t.HasCheckConstraint("ck_tariff_periods_days_mask", "days_mask BETWEEN 1 AND 127");
+
+                            t.HasCheckConstraint("ck_tariff_periods_minutes", "start_minute >= 0 AND end_minute <= 1440 AND start_minute < end_minute AND start_minute % 15 = 0 AND end_minute % 15 = 0");
+
+                            t.HasCheckConstraint("ck_tariff_periods_name", "length(btrim(name)) > 0");
+
+                            t.HasCheckConstraint("ck_tariff_periods_position", "position >= 0 AND position < 48");
+
+                            t.HasCheckConstraint("ck_tariff_periods_rate", "rate_per_kwh >= 0 AND rate_per_kwh <= 1000");
+                        });
+                });
+
             modelBuilder.Entity("GridWise.Api.Telemetry.MeterReading", b =>
                 {
                     b.Property<Guid>("MeterId")
@@ -554,6 +702,53 @@ namespace GridWise.Api.Migrations
                     b.Navigation("Building");
                 });
 
+            modelBuilder.Entity("GridWise.Api.Tariffs.BuildingTariff", b =>
+                {
+                    b.HasOne("GridWise.Api.Sites.Building", "Building")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BuildingId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_building_tariffs_buildings_organization_id_building_id");
+
+                    b.HasOne("GridWise.Api.Tariffs.Tariff", "Tariff")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "TariffId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_building_tariffs_tariffs_organization_id_tariff_id");
+
+                    b.Navigation("Building");
+
+                    b.Navigation("Tariff");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Tariffs.Tariff", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tariffs_organizations_organization_id");
+
+                    b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Tariffs.TariffPeriod", b =>
+                {
+                    b.HasOne("GridWise.Api.Tariffs.Tariff", "Tariff")
+                        .WithMany("Periods")
+                        .HasForeignKey("TariffId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tariff_periods_tariffs_tariff_id");
+
+                    b.Navigation("Tariff");
+                });
+
             modelBuilder.Entity("GridWise.Api.Telemetry.MeterReading", b =>
                 {
                     b.HasOne("GridWise.Api.Sites.Meter", "Meter")
@@ -623,6 +818,11 @@ namespace GridWise.Api.Migrations
             modelBuilder.Entity("GridWise.Api.Sites.Building", b =>
                 {
                     b.Navigation("Meters");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Tariffs.Tariff", b =>
+                {
+                    b.Navigation("Periods");
                 });
 
             modelBuilder.Entity("GridWise.Api.Telemetry.TelemetryBatch", b =>
