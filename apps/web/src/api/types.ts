@@ -161,3 +161,90 @@ export interface BuildingCosts {
   days: DayCost[]
   meters: MeterCost[]
 }
+
+// Mirrors AlertRules / AnomalyRules in the API.
+export const ALERT_STATUSES = ['open', 'acknowledged', 'resolved'] as const
+export type AlertStatus = (typeof ALERT_STATUSES)[number]
+export const ALERT_SEVERITIES = ['low', 'medium', 'high'] as const
+export type AlertSeverity = (typeof ALERT_SEVERITIES)[number]
+export const ALERT_KINDS = ['overnight_load', 'high_consumption'] as const
+export type AlertKind = (typeof ALERT_KINDS)[number]
+/** Resolutions an operator may choose; `superseded` is set by the worker only. */
+export const OPERATOR_RESOLUTIONS = ['action_taken', 'expected_usage'] as const
+export type OperatorResolution = (typeof OPERATOR_RESOLUTIONS)[number]
+export type AlertResolution = OperatorResolution | 'superseded'
+export type AlertAction = 'acknowledge' | 'resolve'
+/** Same limit as `AlertRules.NoteMaxLength`. */
+export const ALERT_NOTE_MAX_LENGTH = 500
+
+export interface AlertSummary {
+  id: string
+  status: AlertStatus
+  resolution: AlertResolution | null
+  kind: AlertKind
+  severity: AlertSeverity
+  buildingId: string
+  buildingName: string
+  meterId: string
+  meterSerial: string
+  /** Building-local date the anomaly belongs to (YYYY-MM-DD). */
+  localDate: string
+  startsAt: string
+  endsAt: string
+  observedKwh: number
+  expectedKwh: number
+  raisedAt: string
+  acknowledgedAt: string | null
+  resolvedAt: string | null
+}
+
+export interface AlertActor {
+  id: string
+  displayName: string
+}
+
+export interface AlertHistoryEntry {
+  version: number
+  type: 'raised' | 'acknowledged' | 'resolved' | 'superseded'
+  resolution: AlertResolution | null
+  /** Null for the worker. */
+  actor: AlertActor | null
+  note: string | null
+  occurredAt: string
+}
+
+export interface AlertEvaluation {
+  id: string
+  expectedReadings: number
+  comparedReadings: number
+  unknownReadings: number
+  excludedReadings: number
+  dayStart: string
+  dayEnd: string
+  evaluatedAt: string
+}
+
+export interface AlertDetail extends AlertSummary {
+  /** Zone of the evaluation that defined the local day. */
+  timeZone: string
+  /** Wall-clock times in `timeZone`, with their offset (e.g. `2026-11-30T02:00:00+01:00`). */
+  localStartsAt: string
+  localEndsAt: string
+  readingCount: number
+  upperKwh: number
+  ratioToExpected: number | null
+  ruleVersion: number
+  anomalyId: string
+  detectedAt: string
+  anomalySupersededAt: string | null
+  evaluation: AlertEvaluation
+  replacesAlertId: string | null
+  replacedByAlertId: string | null
+  explanation: string
+  version: number
+  acknowledgedBy: AlertActor | null
+  resolvedBy: AlertActor | null
+  resolutionNote: string | null
+  allowedActions: AlertAction[]
+  history: AlertHistoryEntry[]
+}

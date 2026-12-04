@@ -1,3 +1,5 @@
+using GridWise.Api.Alerts;
+using GridWise.Api.Analytics;
 using GridWise.Api.Identity;
 using GridWise.Api.Sites;
 using GridWise.Api.Tariffs;
@@ -21,6 +23,12 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<Tariff> Tariffs => Set<Tariff>();
     public DbSet<TariffPeriod> TariffPeriods => Set<TariffPeriod>();
     public DbSet<BuildingTariff> BuildingTariffs => Set<BuildingTariff>();
+    public DbSet<MeterBaseline> MeterBaselines => Set<MeterBaseline>();
+    public DbSet<MeterBaselineSlot> MeterBaselineSlots => Set<MeterBaselineSlot>();
+    public DbSet<AnomalyEvaluation> AnomalyEvaluations => Set<AnomalyEvaluation>();
+    public DbSet<MeterAnomaly> MeterAnomalies => Set<MeterAnomaly>();
+    public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GridWiseDbContext).Assembly);

@@ -46,6 +46,10 @@ async function signOut(): Promise<void> {
           {{ m.organizationName }}
         </option>
       </select>
+      <template v-if="currentOrganization">
+        <RouterLink :to="{ name: 'buildings', params: { organizationId: currentOrganization } }">Buildings</RouterLink>
+        <RouterLink :to="{ name: 'alerts', params: { organizationId: currentOrganization } }">Alerts</RouterLink>
+      </template>
       <RouterLink :to="{ name: 'status' }">Status</RouterLink>
       <span class="who">{{ session.me.displayName }}</span>
       <button type="button" class="link" @click="signOut">Sign out</button>
