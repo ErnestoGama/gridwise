@@ -119,6 +119,10 @@ watch(
           ·
           <RouterLink :to="{ name: 'building-costs', params: { organizationId, buildingId } }">Energy costs →</RouterLink>
         </template>
+        ·
+        <RouterLink :to="{ name: 'alerts', params: { organizationId }, query: { status: 'all', buildingId } }">
+          Alerts →
+        </RouterLink>
       </p>
       <dl class="facts">
         <dt>Time zone</dt>

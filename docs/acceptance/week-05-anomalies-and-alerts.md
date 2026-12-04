@@ -57,3 +57,13 @@ Plan weeks 7–8. Decisions: [ADR 0005](../adr/0005-meter-baselines-in-the-worke
 | AC-05.34 | The database refuses acknowledgments without who/when or before the raise, operator resolutions without operator or note, worker resolutions with a note, version < 1, a second event for a version, resolution events without a note, and any update or delete of events | `test_database_keeps_the_acknowledgment_workflow_consistent`, `AlertSchemaTests` |
 | AC-05.35 | `AddAlertAcknowledgment` starts existing alerts at version 1; `Down` refuses while operator work exists and otherwise restores the earlier checks; a second `Up` works | `Acknowledgment_migration…`, Down/re-Up on PostgreSQL 17 |
 | AC-05.36 | Other organizations' alerts cannot be acknowledged or resolved (404), sign-in is required, and notes never appear in logs | `Alerts_of_other_organizations_cannot_be_worked…`, live log check |
+
+## Alerts inbox (web)
+
+| ID | Case | Check |
+|---|---|---|
+| AC-05.37 | Every member has an Alerts link; the inbox lists open alerts newest first with kind, severity, building and meter, local day, energy vs usual and status; status tabs and severity/kind/building filters live in the URL, unknown URL values are dropped, "Show more" follows the API cursor | `alerts/inbox.test.ts`, browser check on PostgreSQL 17 |
+| AC-05.38 | The alert page shows the API's explanation, the period on the clock that defined the day (zone and offset, 24:00 for runs cut at midnight), energy, usual and upper values, day coverage, replacement links and the history with notes | `inbox.test.ts` (`localWindow`, `coverageText`, `historyText`), browser check |
+| AC-05.39 | Acknowledge (optional note) and resolve (outcome + note) are offered only when `allowedActions` allows them; note and outcome rules are checked before anything is sent; 422 errors land on their fields | `inbox.test.ts` (`noteError`), browser check (no request for invalid input) |
+| AC-05.40 | A change from a tab that went stale shows a reload prompt (409 `stale_version`) and keeps the typed note; alerts of other organizations show "not found"; a non-member inbox shows an access message; the page does not overflow at 390 px | Browser check with two tabs |
+

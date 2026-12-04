@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { useSessionStore } from '@/stores/session'
+import AlertDetailView from '@/views/AlertDetailView.vue'
+import AlertsView from '@/views/AlertsView.vue'
 import BuildingDetailView from '@/views/BuildingDetailView.vue'
 import BuildingsView from '@/views/BuildingsView.vue'
 import CostReportView from '@/views/CostReportView.vue'
@@ -42,6 +44,18 @@ const router = createRouter({
       path: '/organizations/:organizationId/buildings/:buildingId/costs',
       name: 'building-costs',
       component: CostReportView,
+      props: true,
+    },
+    {
+      path: '/organizations/:organizationId/alerts',
+      name: 'alerts',
+      component: AlertsView,
+      props: true,
+    },
+    {
+      path: '/organizations/:organizationId/alerts/:alertId',
+      name: 'alert',
+      component: AlertDetailView,
       props: true,
     },
     { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },

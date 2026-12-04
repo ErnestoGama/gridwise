@@ -22,8 +22,14 @@ body {
 
 .app-header nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
+  min-width: 0;
+}
+
+.app-header nav select {
+  max-width: 100%;
 }
 
 .app-header a,
@@ -331,4 +337,100 @@ td.num {
 
 .table-scroll table {
   min-width: 36rem;
+}
+
+/* Alerts */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 1rem 0;
+}
+
+.tabs [aria-current='page'] {
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 2px solid #12355b;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.badge-low {
+  background: #ddf4ff;
+  color: #0a3069;
+}
+
+.badge-medium {
+  background: #fff8c5;
+  color: #6b4a00;
+}
+
+.badge-high {
+  background: #ffebe9;
+  color: #82071e;
+}
+
+.status-text {
+  margin-left: 0.75rem;
+}
+
+.explanation {
+  max-width: 48rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #12355b;
+  background: #f6f8fa;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #bf8700;
+  background: #fff8c5;
+}
+
+textarea {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #8c959f;
+  border-radius: 4px;
+  font: inherit;
+  resize: vertical;
+}
+
+textarea[aria-invalid='true'],
+fieldset[aria-invalid='true'] {
+  border-color: #cf222e;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  font-weight: 400;
+}
+
+.history {
+  padding-left: 1.25rem;
+}
+
+.history li {
+  margin-bottom: 0.5rem;
+}
+
+.history-note {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
