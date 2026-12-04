@@ -1,3 +1,4 @@
+using GridWise.Api.Alerts;
 using GridWise.Api.Analytics;
 using GridWise.Api.Identity;
 using GridWise.Api.Sites;
@@ -26,6 +27,7 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<MeterBaselineSlot> MeterBaselineSlots => Set<MeterBaselineSlot>();
     public DbSet<AnomalyEvaluation> AnomalyEvaluations => Set<AnomalyEvaluation>();
     public DbSet<MeterAnomaly> MeterAnomalies => Set<MeterAnomaly>();
+    public DbSet<Alert> Alerts => Set<Alert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GridWiseDbContext).Assembly);

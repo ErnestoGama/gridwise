@@ -1,10 +1,10 @@
 """PostgreSQL access for baseline runs (psycopg 3).
 
 The worker reads meters, readings and spike flags written by the API and
-writes ``meter_baselines`` / ``meter_baseline_slots`` and
-``anomaly_evaluations`` / ``meter_anomalies``. The schema belongs to the API's
-EF Core migrations (``AddMeterBaselines``, ``AddAnomalies``); this module
-never creates or alters tables.
+writes ``meter_baselines`` / ``meter_baseline_slots``,
+``anomaly_evaluations`` / ``meter_anomalies`` and ``alerts``. The schema
+belongs to the API's EF Core migrations (``AddMeterBaselines``,
+``AddAnomalies``, ``AddAlerts``); this module never creates or alters tables.
 """
 
 from __future__ import annotations
@@ -19,8 +19,21 @@ from decimal import Decimal
 
 import psycopg
 
+from . import alerts
 from .anomalies import Anomaly, BaselineRef, Evaluation, SlotStats
 from .baselines import Baseline, Reading
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    """What one ``save_evaluation`` wrote."""
+
+    outcome: str  # created, updated or unchanged
+    raised: int = 0  # anomalies inserted
+    superseded: int = 0  # anomalies marked superseded
+    alerts_raised: int = 0
+    alerts_resolved: int = 0
+    alerts_replacing: int = 0  # raised alerts that replace a resolved one
 
 
 @dataclass(frozen=True)
@@ -176,15 +189,16 @@ def find_baseline(
 
 def save_evaluation(
     conn: psycopg.Connection, organization_id: str, evaluation: Evaluation, now: datetime
-) -> tuple[str, int, int]:
-    """Store an evaluation and its anomalies.
+) -> SaveResult:
+    """Store an evaluation, its anomalies and their alerts.
 
-    Returns ``(outcome, raised, superseded)`` where outcome is ``created``,
-    ``updated`` or ``unchanged``. Runs in one transaction; the unique
-    ``(meter_id, local_date, rule_version)`` index decides between concurrent
-    workers. On a changed day, anomalies found again unchanged are kept as
-    they are, the others are marked superseded (never deleted) and new ones
-    are inserted.
+    Runs in one transaction; the unique ``(meter_id, local_date,
+    rule_version)`` index decides between concurrent workers. On a changed
+    day, anomalies found again unchanged are kept as they are, the others are
+    marked superseded (never deleted) and new ones are inserted. Every new
+    anomaly raises an open alert; the open alert of a superseded anomaly is
+    resolved as ``superseded`` and linked from the alert of an overlapping
+    replacement (see ``alerts.py``).
     """
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
@@ -203,8 +217,10 @@ def save_evaluation(
         row = cur.fetchone()
         if row is not None:
             for anomaly in evaluation.anomalies:
-                _insert_anomaly(cur, organization_id, row[0], evaluation, anomaly, now)
-            return "created", len(evaluation.anomalies), 0
+                anomaly_id = _insert_anomaly(cur, organization_id, row[0], evaluation, anomaly, now)
+                _insert_alert(cur, organization_id, evaluation.meter_id, anomaly_id, None, now)
+            count = len(evaluation.anomalies)
+            return SaveResult("created", raised=count, alerts_raised=count)
 
         cur.execute(
             "SELECT id, source_digest FROM anomaly_evaluations "
@@ -213,7 +229,7 @@ def save_evaluation(
         )
         evaluation_id, digest = cur.fetchone()
         if digest == evaluation.source_digest:
-            return "unchanged", 0, 0
+            return SaveResult("unchanged")
 
         cur.execute(
             "SELECT id, kind, severity, starts_at, ends_at, reading_count, observed_kwh, expected_kwh, upper_kwh "
@@ -228,14 +244,30 @@ def save_evaluation(
         wanted = {_anomaly_key(a): a for a in evaluation.anomalies}
         stale = [anomaly_id for key, anomaly_id in current.items() if key not in wanted]
         fresh = [a for key, a in wanted.items() if key not in current]
+        resolved: list[alerts.Period] = []
         if stale:
             # Before the inserts: a replacement may start at the same instant.
             cur.execute(
                 "UPDATE meter_anomalies SET superseded_at = %s, updated_at = %s WHERE id = ANY(%s)",
                 (now, now, stale),
             )
-        for anomaly in fresh:
-            _insert_anomaly(cur, organization_id, evaluation_id, evaluation, anomaly, now)
+            cur.execute(
+                "UPDATE alerts AS a SET status = %s, resolution = %s, resolved_at = %s, updated_at = %s "
+                "FROM meter_anomalies AS m WHERE m.id = a.anomaly_id AND a.organization_id = %s "
+                "AND a.meter_id = %s AND a.anomaly_id = ANY(%s) AND a.status = %s "
+                "RETURNING a.id, m.starts_at, m.ends_at",
+                (alerts.RESOLVED, alerts.SUPERSEDED, now, now, organization_id, evaluation.meter_id, stale,
+                 alerts.OPEN),
+            )
+            resolved = [alerts.Period(r[0], r[1], r[2]) for r in cur.fetchall()]
+        inserted = [
+            alerts.Period(_insert_anomaly(cur, organization_id, evaluation_id, evaluation, a, now), a.starts_at,
+                          a.ends_at)
+            for a in fresh
+        ]
+        replaces = alerts.match_replacements(resolved, inserted)
+        for anomaly in inserted:
+            _insert_alert(cur, organization_id, evaluation.meter_id, anomaly.id, replaces.get(anomaly.id), now)
         cur.execute(
             "UPDATE anomaly_evaluations SET baseline_id = %s, time_zone = %s, day_start = %s, day_end = %s, "
             "expected_readings = %s, compared_readings = %s, unknown_readings = %s, excluded_readings = %s, "
@@ -247,7 +279,10 @@ def save_evaluation(
                 evaluation_id,
             ),
         )
-        return "updated", len(fresh), len(stale)
+        return SaveResult(
+            "updated", raised=len(fresh), superseded=len(stale), alerts_raised=len(inserted),
+            alerts_resolved=len(resolved), alerts_replacing=len(replaces),
+        )
 
 
 def _anomaly_key(a: Anomaly) -> tuple:
@@ -258,15 +293,26 @@ def _anomaly_key(a: Anomaly) -> tuple:
 
 
 def _insert_anomaly(cur: psycopg.Cursor, organization_id: str, evaluation_id, evaluation: Evaluation,
-                    anomaly: Anomaly, now: datetime) -> None:
+                    anomaly: Anomaly, now: datetime) -> uuid.UUID:
+    anomaly_id = uuid7()
     cur.execute(
         "INSERT INTO meter_anomalies (id, organization_id, meter_id, evaluation_id, kind, severity, rule_version, "
         "local_date, starts_at, ends_at, reading_count, observed_kwh, expected_kwh, upper_kwh, detected_at, "
         "superseded_at, created_at, updated_at) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s)",
         (
-            uuid7(), organization_id, evaluation.meter_id, evaluation_id, anomaly.kind, anomaly.severity,
+            anomaly_id, organization_id, evaluation.meter_id, evaluation_id, anomaly.kind, anomaly.severity,
             evaluation.rule_version, evaluation.local_date, anomaly.starts_at, anomaly.ends_at,
             anomaly.reading_count, anomaly.observed_kwh, anomaly.expected_kwh, anomaly.upper_kwh, now, now, now,
         ),
+    )
+    return anomaly_id
+
+
+def _insert_alert(cur: psycopg.Cursor, organization_id: str, meter_id: str, anomaly_id, replaces_alert_id,
+                  now: datetime) -> None:
+    cur.execute(
+        "INSERT INTO alerts (id, organization_id, meter_id, anomaly_id, status, resolution, raised_at, resolved_at, "
+        "replaces_alert_id, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, NULL, %s, NULL, %s, %s, %s)",
+        (uuid7(), organization_id, meter_id, anomaly_id, alerts.OPEN, now, replaces_alert_id, now, now),
     )

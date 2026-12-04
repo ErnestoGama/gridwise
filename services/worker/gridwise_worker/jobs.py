@@ -109,6 +109,8 @@ class AnomalyRunResult:
             "unchanged": self.outcomes["unchanged"],
             "anomaliesRaised": self.outcomes["raised"],
             "anomaliesSuperseded": self.outcomes["superseded"],
+            "alertsRaised": self.outcomes["alerts_raised"],
+            "alertsResolved": self.outcomes["alerts_resolved"],
             "skippedNoBaseline": self.outcomes["skipped_no_baseline"],
             "skippedNoReadings": self.outcomes["skipped_no_readings"],
             "skippedUnknownTimeZone": self.outcomes["skipped_unknown_time_zone"],
@@ -169,13 +171,18 @@ def run_anomalies(
                 spike_starts=spikes,
             )
             stamp = now or datetime.now(timezone.utc)
-            outcome, raised, superseded = repository.save_evaluation(conn, meter.organization_id, evaluation, stamp)
-            result.outcomes[outcome] += 1
-            result.outcomes["raised"] += raised
-            result.outcomes["superseded"] += superseded
+            saved = repository.save_evaluation(conn, meter.organization_id, evaluation, stamp)
+            result.outcomes[saved.outcome] += 1
+            result.outcomes["raised"] += saved.raised
+            result.outcomes["superseded"] += saved.superseded
+            result.outcomes["alerts_raised"] += saved.alerts_raised
+            result.outcomes["alerts_resolved"] += saved.alerts_resolved
             anomaly_log.info(
-                "meter %s %s %s: %d compared, %d unknown, %d excluded of %d expected; %d anomalies, %d raised, %d superseded",
-                meter.id, local_date.isoformat(), outcome, evaluation.compared_readings, evaluation.unknown_readings,
-                evaluation.excluded_readings, evaluation.expected_readings, len(evaluation.anomalies), raised, superseded,
+                "meter %s %s %s: %d compared, %d unknown, %d excluded of %d expected; %d anomalies, %d raised, "
+                "%d superseded; alerts %d raised (%d replacing), %d resolved",
+                meter.id, local_date.isoformat(), saved.outcome, evaluation.compared_readings,
+                evaluation.unknown_readings, evaluation.excluded_readings, evaluation.expected_readings,
+                len(evaluation.anomalies), saved.raised, saved.superseded, saved.alerts_raised,
+                saved.alerts_replacing, saved.alerts_resolved,
             )
     return result

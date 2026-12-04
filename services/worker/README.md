@@ -63,10 +63,24 @@ line with evaluations `created`, `updated`, `unchanged`, `anomaliesRaised`,
 An anomaly means the meter drew more than usual for that time of day; it
 does not prove an equipment fault.
 
+## Alerts
+
+Every anomaly the job inserts raises an open alert in the same transaction,
+so an anomaly is never stored without its alert and concurrent runs raise it
+once. When a changed day supersedes an anomaly, its open alert is resolved as
+`superseded`; the alert raised for a new anomaly that overlaps it in time
+records it in `replaces_alert_id` (each alert is replaced at most once).
+The job's JSON line adds `alertsRaised` and `alertsResolved`. Rules are in
+[ADR 0007](../../docs/adr/0007-alerts-from-anomalies.md).
+
+| Table | Contents |
+|---|---|
+| `alerts` | One row per anomaly: status `open`/`resolved`, resolution, `raised_at`, `resolved_at`, `replaces_alert_id` |
+
 ## Tests
 
 ```bash
-python -m pytest                                                      # rules only (baselines, anomalies)
+python -m pytest                                                      # rules only (baselines, anomalies, alerts)
 GRIDWISE_TEST_DATABASE_URL=postgresql://… python -m pytest            # plus both jobs against a migrated database
 ```
 

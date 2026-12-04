@@ -211,6 +211,9 @@ internal sealed class MeterAnomalyConfiguration : IEntityTypeConfiguration<Meter
             .HasDatabaseName("ix_meter_anomalies_current_organization_starts_at");
         b.HasIndex(x => new { x.OrganizationId, x.MeterId, x.EvaluationId })
             .HasDatabaseName("ix_meter_anomalies_organization_meter_evaluation");
+        // Target of the alerts' foreign key: an anomaly of the same meter and organization.
+        b.HasAlternateKey(x => new { x.OrganizationId, x.MeterId, x.Id })
+            .HasName("ak_meter_anomalies_organization_id_meter_id_id");
 
         b.HasOne(x => x.Evaluation)
             .WithMany(x => x.Anomalies)

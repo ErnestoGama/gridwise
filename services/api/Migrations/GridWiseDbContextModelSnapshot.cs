@@ -22,6 +22,93 @@ namespace GridWise.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GridWise.Api.Alerts.Alert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AnomalyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("anomaly_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset>("RaisedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("raised_at");
+
+                    b.Property<Guid?>("ReplacesAlertId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaces_alert_id");
+
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("resolution");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_alerts");
+
+                    b.HasAlternateKey("OrganizationId", "MeterId", "Id")
+                        .HasName("ak_alerts_organization_id_meter_id_id");
+
+                    b.HasIndex("AnomalyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alerts_anomaly_id");
+
+                    b.HasIndex("ReplacesAlertId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alerts_replaces_alert_id");
+
+                    b.HasIndex("OrganizationId", "MeterId", "AnomalyId")
+                        .HasDatabaseName("ix_alerts_organization_meter_anomaly");
+
+                    b.HasIndex("OrganizationId", "MeterId", "ReplacesAlertId")
+                        .HasDatabaseName("ix_alerts_organization_meter_replaces_alert");
+
+                    b.HasIndex("OrganizationId", "RaisedAt", "Id")
+                        .HasDatabaseName("ix_alerts_organization_raised_at");
+
+                    b.HasIndex("OrganizationId", "Status", "RaisedAt", "Id")
+                        .HasDatabaseName("ix_alerts_organization_status_raised_at");
+
+                    b.ToTable("alerts", t =>
+                        {
+                            t.HasCheckConstraint("ck_alerts_replaces_alert_id", "replaces_alert_id IS NULL OR replaces_alert_id <> id");
+
+                            t.HasCheckConstraint("ck_alerts_resolution", "resolution IS NULL OR resolution IN ('superseded')");
+
+                            t.HasCheckConstraint("ck_alerts_state", "(status = 'open' AND resolution IS NULL AND resolved_at IS NULL) OR (status = 'resolved' AND resolution IS NOT NULL AND resolved_at IS NOT NULL AND resolved_at >= raised_at)");
+
+                            t.HasCheckConstraint("ck_alerts_status", "status IN ('open', 'resolved')");
+                        });
+                });
+
             modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -212,6 +299,9 @@ namespace GridWise.Api.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_meter_anomalies");
+
+                    b.HasAlternateKey("OrganizationId", "MeterId", "Id")
+                        .HasName("ak_meter_anomalies_organization_id_meter_id_id");
 
                     b.HasIndex("OrganizationId", "StartsAt")
                         .HasDatabaseName("ix_meter_anomalies_current_organization_starts_at")
@@ -1019,6 +1109,36 @@ namespace GridWise.Api.Migrations
 
                             t.HasCheckConstraint("ck_telemetry_batch_conflicts_reading_index", "reading_index >= 0 AND reading_index < 1000");
                         });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Alerts.Alert", b =>
+                {
+                    b.HasOne("GridWise.Api.Sites.Meter", "Meter")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alerts_meters_organization_id_meter_id");
+
+                    b.HasOne("GridWise.Api.Analytics.MeterAnomaly", "Anomaly")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "AnomalyId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alerts_meter_anomalies_anomaly");
+
+                    b.HasOne("GridWise.Api.Alerts.Alert", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "ReplacesAlertId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_alerts_alerts_replaces");
+
+                    b.Navigation("Anomaly");
+
+                    b.Navigation("Meter");
                 });
 
             modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>

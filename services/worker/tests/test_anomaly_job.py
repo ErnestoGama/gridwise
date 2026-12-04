@@ -1,4 +1,4 @@
-"""Anomaly job against PostgreSQL (AC-05.17 to AC-05.20).
+"""Anomaly job and alerts against PostgreSQL (AC-05.17 to AC-05.20, AC-05.21 to AC-05.25).
 
 Needs a database migrated with the API's EF Core migrations; skipped unless
 ``GRIDWISE_TEST_DATABASE_URL`` is set. Each test creates its own
@@ -72,6 +72,7 @@ class AnomalyJobTests(unittest.TestCase):
         self.conn.rollback()
         with self.conn.transaction(), self.conn.cursor() as cur:
             for org in (self.org, self.other_org):
+                cur.execute("DELETE FROM alerts WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM meter_anomalies WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM anomaly_evaluations WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM meter_baselines WHERE organization_id = %s", (org,))
@@ -109,6 +110,14 @@ class AnomalyJobTests(unittest.TestCase):
                 "VALUES (%s, %s, %s, 'spike', %s, %s, 1, 8.000, 2.000, 1, now(), now())",
                 (str(uuid.uuid4()), self.org, self.meter, start, start + timedelta(hours=1)),
             )
+
+    def alerts(self, org=None):
+        return self.query(
+            "SELECT a.id, a.status, a.resolution, a.raised_at, a.resolved_at, a.replaces_alert_id, "
+            "m.starts_at, m.ends_at, m.superseded_at IS NULL FROM alerts a JOIN meter_anomalies m ON m.id = a.anomaly_id "
+            "WHERE a.organization_id = %s ORDER BY a.raised_at, m.starts_at",
+            org or self.org,
+        )
 
     def test_overnight_load_is_stored_with_its_evaluation(self):
         result = self.run_job()
@@ -204,6 +213,79 @@ class AnomalyJobTests(unittest.TestCase):
             with self.conn.transaction(), self.conn.cursor() as cur:
                 cur.execute("UPDATE meter_anomalies SET observed_kwh = expected_kwh WHERE organization_id = %s",
                             (self.org,))
+
+    def test_each_new_anomaly_raises_one_open_alert(self):
+        result = self.run_job()
+        self.assertEqual((result["anomaliesRaised"], result["alertsRaised"], result["alertsResolved"]), (1, 1, 0))
+        ((_, status, resolution, raised_at, resolved_at, replaces, starts, _, current),) = self.alerts()
+        self.assertEqual((status, resolution, resolved_at, replaces, current), ("open", None, None, None, True))
+        self.assertEqual(raised_at, self.clock)
+        self.assertEqual(starts, DAY_START + timedelta(hours=1))
+        self.assertEqual(self.alerts(self.other_org), [])
+
+    def test_rerun_over_unchanged_data_raises_no_second_alert(self):
+        self.run_job()
+        before = self.alerts()
+        result = self.run_job()
+        self.assertEqual((result["alertsRaised"], result["alertsResolved"]), (0, 0))
+        self.assertEqual(self.alerts(), before)
+
+    def test_changed_day_resolves_the_old_alert_and_links_the_replacement(self):
+        self.run_job()
+        ((old_id, *_),) = self.alerts()
+        self.flag_spike(DAY_START + timedelta(hours=3))
+        result = self.run_job()
+        self.assertEqual((result["alertsRaised"], result["alertsResolved"]), (1, 1))
+        old, new = self.alerts()
+        self.assertEqual(old[:3], (old_id, "resolved", "superseded"))
+        self.assertEqual(old[4], self.clock)
+        self.assertFalse(old[8])
+        self.assertEqual((new[1], new[5], new[8]), ("open", old_id, True))
+        self.assertEqual(new[7] - new[6], timedelta(hours=2))
+
+    def test_concurrent_runs_raise_one_alert(self):
+        errors = []
+
+        def work():
+            try:
+                with psycopg.connect(URL) as conn:
+                    run_anomalies(conn, first_date=DAY, organization_id=self.org, now=T0)
+            except Exception as exc:  # pragma: no cover - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=work) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.alerts()), 1)
+
+    def test_database_refuses_inconsistent_alerts(self):
+        self.run_job()
+        ((alert_id, *_),) = self.alerts()
+        ((anomaly_id,),) = self.query("SELECT anomaly_id FROM alerts WHERE id = %s", alert_id)
+        self.run_job()  # nothing changes; the alert stays open
+        with self.assertRaises(psycopg.errors.UniqueViolation):  # one alert per anomaly
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO alerts (id, organization_id, meter_id, anomaly_id, status, raised_at, created_at, "
+                    "updated_at) VALUES (gen_random_uuid(), %s, %s, %s, 'open', now(), now(), now())",
+                    (self.org, self.meter, anomaly_id),
+                )
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):  # an anomaly of another meter
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute("UPDATE alerts SET meter_id = %s WHERE id = %s", (self.other_meter, alert_id))
+        for sql in (
+            "UPDATE alerts SET status = 'resolved' WHERE id = %s",  # no resolution or time
+            "UPDATE alerts SET resolution = 'superseded' WHERE id = %s",  # open with a resolution
+            "UPDATE alerts SET status = 'resolved', resolution = 'superseded', resolved_at = raised_at - interval '1 second' WHERE id = %s",
+            "UPDATE alerts SET status = 'closed' WHERE id = %s",
+            "UPDATE alerts SET replaces_alert_id = id WHERE id = %s",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(psycopg.errors.CheckViolation):
+                with self.conn.transaction(), self.conn.cursor() as cur:
+                    cur.execute(sql, (alert_id,))
 
 
 if __name__ == "__main__":

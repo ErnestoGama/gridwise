@@ -275,6 +275,29 @@ can read; only admins create tariffs and assign them.
   rounded half away from zero to the currency's minor unit, and every total is
   rounded from its exact sum, so rounded lines may not add up to the total.
 
+## Alerts
+
+The analytics worker (`services/worker`) raises one alert for every current
+anomaly, in the transaction that stores the anomaly; the API only reads them.
+Rules are in [ADR 0007](../../docs/adr/0007-alerts-from-anomalies.md). Every
+member can read alerts (operator+); other organizations' alerts are not found.
+
+- `GET /v1/organizations/{id}/alerts` lists alerts newest first (by
+  `raisedAt`, ties by ID) with kind, severity, building, meter serial, local
+  date, UTC period, observed and expected kWh. Filters: `status`
+  (`open`/`resolved`), `severity`, `kind`, `buildingId`, `meterId`; `limit`
+  and `cursor` as elsewhere. Unknown values are `422` by field.
+- `GET /v1/organizations/{id}/alerts/{alertId}` adds the period on the clock
+  of the building's day (`localStartsAt`/`localEndsAt` with the offset in
+  force, `timeZone`), reading count, upper kWh (sum of slot p90 values),
+  `ratioToExpected` (`null` when nothing was expected), the evaluation's
+  counts (expected, compared, unknown, excluded readings), the anomaly's
+  `anomalySupersededAt`, `replacesAlertId`/`replacedByAlertId` and a
+  plain-language `explanation` built from those numbers only.
+- When a re-evaluated day supersedes an anomaly, its open alert becomes
+  `resolved` with `resolution: "superseded"`, and the alert of an overlapping
+  new anomaly points back at it with `replacesAlertId`.
+
 ## Errors
 
 Every error uses one envelope; `requestId` matches the `X-Request-ID` response
@@ -330,3 +353,11 @@ currency check), `tariff_periods` (key `(tariff_id, position)`,
 rejects updates) and `building_tariffs` (unique building + `effective_from`,
 composite foreign keys to the building and the tariff of the same
 organization).
+
+Migration `AddAlerts` creates `alerts`: one per anomaly (unique
+`anomaly_id`), composite foreign keys to the anomaly and to the replaced alert
+of the same meter and organization (new alternate key on `meter_anomalies`),
+status/resolution checks (open alerts have no resolution; resolved ones have a
+resolution and `resolved_at >= raised_at`), and at most one replacement per
+alert. It raises an open alert for every current anomaly already stored.
+`Down` drops the table and the alternate key; anomalies are kept.
