@@ -277,4 +277,183 @@ public sealed class AlertApiTests
         var fields = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("fields");
         Assert.True(fields.TryGetProperty(field, out _));
     }
+
+    // Acknowledgment workflow (AC-05.30 to AC-05.32, AC-05.36).
+
+    private static Task<HttpResponseMessage> PostAsync(HttpClient client, string harbor, Guid alert, string action, object body) =>
+        client.PostAsJsonAsync($"/v1/organizations/{harbor}/alerts/{alert}/{action}", body);
+
+    private static async Task<string> ErrorCodeAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("code").GetString()!;
+
+    [Fact]
+    public async Task Operators_acknowledge_then_resolve_an_alert_and_every_step_is_in_its_history()
+    {
+        var (factory, harbor, _) = await StartAsync();
+        await using var host = factory;
+        var alert = await AddAlertAsync(factory, new("GW-HH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(5)));
+        var olivia = await SignInAsync(factory, "operator@gridwise.test");
+        var maya = await SignInAsync(factory, "manager@gridwise.test");
+
+        var before = await olivia.GetFromJsonAsync<JsonElement>($"/v1/organizations/{harbor}/alerts/{alert}");
+        Assert.Equal(1, before.GetProperty("version").GetInt32());
+        Assert.Equal(["acknowledge", "resolve"], before.GetProperty("allowedActions").EnumerateArray().Select(a => a.GetString()));
+        Assert.Equal(["raised"], before.GetProperty("history").EnumerateArray().Select(h => h.GetProperty("type").GetString()));
+
+        var acknowledged = await PostAsync(olivia, harbor, alert, "acknowledge", new { version = 1, note = "  Checking the boiler room.  " });
+        Assert.Equal(HttpStatusCode.OK, acknowledged.StatusCode);
+        var detail = await acknowledged.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("acknowledged", detail.GetProperty("status").GetString());
+        Assert.Equal(2, detail.GetProperty("version").GetInt32());
+        Assert.Equal("Olivia Operator", detail.GetProperty("acknowledgedBy").GetProperty("displayName").GetString());
+        Assert.NotEqual(JsonValueKind.Null, detail.GetProperty("acknowledgedAt").ValueKind);
+        Assert.Equal(["resolve"], detail.GetProperty("allowedActions").EnumerateArray().Select(a => a.GetString()));
+        var step = detail.GetProperty("history")[1];
+        Assert.Equal((2, "acknowledged", "Checking the boiler room."),
+            (step.GetProperty("version").GetInt32(), step.GetProperty("type").GetString(), step.GetProperty("note").GetString()));
+        Assert.Equal([alert], (await ItemsAsync(olivia, $"/v1/organizations/{harbor}/alerts?status=acknowledged"))
+            .Select(a => a.GetProperty("id").GetGuid()));
+
+        // Anyone in the organization can finish it; the note is required.
+        var resolved = await PostAsync(maya, harbor, alert, "resolve",
+            new { version = 2, resolution = "expected_usage", note = "Night cleaning crew,\r\nbooked in advance." });
+        Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+        detail = await resolved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("resolved", "expected_usage", 3),
+            (detail.GetProperty("status").GetString(), detail.GetProperty("resolution").GetString(), detail.GetProperty("version").GetInt32()));
+        Assert.Equal("Maya Manager", detail.GetProperty("resolvedBy").GetProperty("displayName").GetString());
+        Assert.Equal("Night cleaning crew,\nbooked in advance.", detail.GetProperty("resolutionNote").GetString());
+        Assert.Equal("Olivia Operator", detail.GetProperty("acknowledgedBy").GetProperty("displayName").GetString());
+        Assert.Empty(detail.GetProperty("allowedActions").EnumerateArray());
+        Assert.Equal(["raised", "acknowledged", "resolved"],
+            detail.GetProperty("history").EnumerateArray().Select(h => h.GetProperty("type").GetString()));
+        Assert.True(detail.GetProperty("resolvedAt").GetDateTimeOffset() >= detail.GetProperty("acknowledgedAt").GetDateTimeOffset());
+
+        // Finished alerts cannot move again, whatever version is sent.
+        Assert.Equal("invalid_transition", await ErrorCodeAsync(await PostAsync(olivia, harbor, alert, "acknowledge", new { version = 3 })));
+        Assert.Equal("invalid_transition", await ErrorCodeAsync(
+            await PostAsync(olivia, harbor, alert, "resolve", new { version = 3, resolution = "action_taken", note = "Again" })));
+    }
+
+    [Fact]
+    public async Task A_change_from_an_old_version_is_refused_and_changes_nothing()
+    {
+        var (factory, harbor, _) = await StartAsync();
+        await using var host = factory;
+        var alert = await AddAlertAsync(factory, new("GW-HH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(5)));
+        var olivia = await SignInAsync(factory, "operator@gridwise.test");
+        var arjun = await SignInAsync(factory, "analyst@gridwise.test");
+
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(olivia, harbor, alert, "acknowledge", new { version = 1 })).StatusCode);
+        // A second tab that loaded version 1.
+        var stale = await PostAsync(arjun, harbor, alert, "resolve", new { version = 1, resolution = "action_taken", note = "Fixed" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("stale_version", await ErrorCodeAsync(stale));
+        var again = await PostAsync(arjun, harbor, alert, "acknowledge", new { version = 1 });
+        Assert.Equal("stale_version", await ErrorCodeAsync(again));
+
+        var detail = await olivia.GetFromJsonAsync<JsonElement>($"/v1/organizations/{harbor}/alerts/{alert}");
+        Assert.Equal(("acknowledged", 2), (detail.GetProperty("status").GetString(), detail.GetProperty("version").GetInt32()));
+        Assert.Equal(2, detail.GetProperty("history").GetArrayLength());
+
+        // Acknowledging an acknowledged alert from its current version is a refused move, not a stale one.
+        Assert.Equal("invalid_transition", await ErrorCodeAsync(await PostAsync(arjun, harbor, alert, "acknowledge", new { version = 2 })));
+    }
+
+    [Fact]
+    public async Task Open_alerts_can_be_resolved_directly_but_superseded_ones_belong_to_the_worker()
+    {
+        var (factory, harbor, _) = await StartAsync();
+        await using var host = factory;
+        var open = await AddAlertAsync(factory, new("GW-HH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(5)));
+        var superseded = await AddAlertAsync(factory, new("GW-HH-HVAC-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(5), Resolved: true));
+        var olivia = await SignInAsync(factory, "operator@gridwise.test");
+
+        var resolved = await PostAsync(olivia, harbor, open, "resolve", new { version = 1, resolution = "action_taken", note = "Pump timer reset" });
+        Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+        var detail = await resolved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("acknowledgedAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("acknowledgedBy").ValueKind);
+        Assert.Equal(2, detail.GetProperty("version").GetInt32());
+
+        foreach (var (action, body) in new (string, object)[]
+        {
+            ("acknowledge", new { version = 1 }),
+            ("resolve", new { version = 1, resolution = "expected_usage", note = "Fine" }),
+        })
+        {
+            var response = await PostAsync(olivia, harbor, superseded, action, body);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("invalid_transition", await ErrorCodeAsync(response));
+        }
+    }
+
+    public static TheoryData<string, string, string> InvalidCommands => new()
+    {
+        { "acknowledge", "{}", "version" },
+        { "acknowledge", """{"version":0}""", "version" },
+        { "acknowledge", $$"""{"version":1,"note":"{{new string('x', 501)}}"}""", "note" },
+        { "acknowledge", """{"version":1,"note":"bell\u0007"}""", "note" },
+        { "resolve", """{"version":1,"resolution":"action_taken"}""", "note" },
+        { "resolve", """{"version":1,"resolution":"action_taken","note":"   "}""", "note" },
+        { "resolve", """{"version":1,"resolution":"superseded","note":"Mine now"}""", "resolution" },
+        { "resolve", """{"version":1,"resolution":"ignored","note":"x"}""", "resolution" },
+        { "resolve", """{"version":1,"note":"x"}""", "resolution" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidCommands))]
+    public async Task Invalid_commands_are_refused_by_field_before_anything_changes(string action, string json, string field)
+    {
+        var (factory, harbor, _) = await StartAsync();
+        await using var host = factory;
+        var alert = await AddAlertAsync(factory, new("GW-HH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(5)));
+        var client = await SignInAsync(factory, "operator@gridwise.test");
+
+        var response = await client.PostAsync($"/v1/organizations/{harbor}/alerts/{alert}/{action}",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var fields = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("fields");
+        Assert.True(fields.TryGetProperty(field, out _));
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/v1/organizations/{harbor}/alerts/{alert}");
+        Assert.Equal(("open", 1), (detail.GetProperty("status").GetString(), detail.GetProperty("version").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Alerts_of_other_organizations_cannot_be_worked_and_sign_in_is_required()
+    {
+        var (factory, harbor, lantern) = await StartAsync();
+        await using var host = factory;
+        var lanternAlert = await AddAlertAsync(factory, new("GW-LH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(4)));
+        var harborAlert = await AddAlertAsync(factory, new("GW-HH-MAIN-01", MadridDayStart.AddHours(1), MadridDayStart.AddHours(4)));
+        var olivia = await SignInAsync(factory, "operator@gridwise.test");
+        var admin = await SignInAsync(factory, "admin@gridwise.test");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(olivia, lantern, lanternAlert, "acknowledge", new { version = 1 })).StatusCode);
+        // Through the caller's own organization, the other organization's alert does not exist.
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(admin, harbor, lanternAlert, "acknowledge", new { version = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(admin, harbor, lanternAlert, "resolve",
+            new { version = 1, resolution = "action_taken", note = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await PostAsync(factory.CreateClient(), harbor, harborAlert, "acknowledge", new { version = 1 })).StatusCode);
+
+        var untouched = await admin.GetFromJsonAsync<JsonElement>($"/v1/organizations/{lantern}/alerts/{lanternAlert}");
+        Assert.Equal(("open", 1), (untouched.GetProperty("status").GetString(), untouched.GetProperty("version").GetInt32()));
+    }
+
+    [Fact]
+    public void Notes_are_trimmed_with_unix_line_breaks_and_times_never_precede_the_raise()
+    {
+        var errors = new Dictionary<string, string[]>();
+        Assert.Equal("a\nb\tc", AlertCommands.ReadNote("  a\r\nb\tc \n", required: true, errors));
+        Assert.Null(AlertCommands.ReadNote(" \t ", required: false, errors));
+        Assert.Empty(errors);
+        Assert.Equal(new string('é', 500), AlertCommands.ReadNote(new string('é', 500), required: true, errors));
+        Assert.Empty(errors);
+
+        var raised = new DateTimeOffset(2026, 7, 2, 6, 0, 0, TimeSpan.Zero);
+        Assert.Equal(raised, AlertCommands.NotBefore(raised.AddSeconds(-3), raised));
+        Assert.Equal(raised.AddSeconds(3), AlertCommands.NotBefore(raised.AddSeconds(3), raised));
+    }
 }

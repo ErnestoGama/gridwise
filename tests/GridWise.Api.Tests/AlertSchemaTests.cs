@@ -1,6 +1,7 @@
 using GridWise.Api.Alerts;
 using GridWise.Api.Analytics;
 using GridWise.Api.Data;
+using GridWise.Api.Identity;
 using GridWise.Api.Migrations;
 using GridWise.Api.Sites;
 using Microsoft.EntityFrameworkCore;
@@ -50,10 +51,73 @@ public sealed class AlertSchemaTests
         var checks = DesignModel(db).FindEntityType(typeof(Alert))!.GetCheckConstraints()
             .ToDictionary(c => c.ModelName, c => c.Sql);
 
-        Assert.Equal("status IN ('open', 'resolved')", checks["ck_alerts_status"]);
-        Assert.Equal("resolution IS NULL OR resolution IN ('superseded')", checks["ck_alerts_resolution"]);
+        Assert.Equal("status IN ('open', 'acknowledged', 'resolved')", checks["ck_alerts_status"]);
+        Assert.Equal("resolution IS NULL OR resolution IN ('superseded', 'action_taken', 'expected_usage')",
+            checks["ck_alerts_resolution"]);
         Assert.Equal(AlertRules.StateCheck, checks["ck_alerts_state"]);
         Assert.Contains("resolved_at >= raised_at", checks["ck_alerts_state"]);
+        Assert.Contains("acknowledged_at >= raised_at", checks["ck_alerts_state"]);
+        Assert.Equal("version >= 1", checks["ck_alerts_version"]);
+    }
+
+    [Fact]
+    public void Version_is_a_concurrency_token_and_events_are_one_per_alert_version()
+    {
+        using var db = NpgsqlContext();
+        var alert = db.Model.FindEntityType(typeof(Alert))!;
+        Assert.True(alert.FindProperty(nameof(Alert.Version))!.IsConcurrencyToken);
+        var users = alert.GetForeignKeys().Where(f => f.PrincipalEntityType.ClrType == typeof(AppUser)).ToList();
+        Assert.Equal(2, users.Count);
+        Assert.All(users, f => Assert.Equal(DeleteBehavior.Restrict, f.DeleteBehavior));
+
+        var events = db.Model.FindEntityType(typeof(AlertEvent))!;
+        Assert.Equal("alert_events", events.GetTableName());
+        var unique = events.GetIndexes().Single(i => i.GetDatabaseName() == "ux_alert_events_alert_version");
+        Assert.True(unique.IsUnique);
+        Assert.Equal([nameof(AlertEvent.AlertId), nameof(AlertEvent.Version)], unique.Properties.Select(p => p.Name));
+        var alertFk = events.GetForeignKeys().Single(f => f.PrincipalEntityType.ClrType == typeof(Alert));
+        Assert.Equal(
+            new[] { nameof(AlertEvent.OrganizationId), nameof(AlertEvent.MeterId), nameof(AlertEvent.AlertId) },
+            alertFk.Properties.Select(p => p.Name));
+        Assert.Equal(DeleteBehavior.Restrict, alertFk.DeleteBehavior);
+
+        var checks = DesignModel(db).FindEntityType(typeof(AlertEvent))!.GetCheckConstraints()
+            .ToDictionary(c => c.ModelName, c => c.Sql);
+        Assert.Equal("type IN ('acknowledged', 'resolved', 'superseded')", checks["ck_alert_events_type"]);
+        Assert.Equal(AlertRules.EventCheck, checks["ck_alert_events_shape"]);
+        Assert.Equal("version >= 2", checks["ck_alert_events_version"]);
+    }
+
+    [Fact]
+    public void Acknowledgment_migration_replaces_the_checks_adds_the_trigger_and_guards_its_rollback()
+    {
+        using var db = NpgsqlContext();
+        var migration = new AddAlertAcknowledgment();
+        var up = migration.UpOperations;
+
+        Assert.Equal(
+            ["ck_alerts_resolution", "ck_alerts_state", "ck_alerts_status"],
+            up.OfType<DropCheckConstraintOperation>().Select(c => c.Name));
+        var added = up.OfType<AddCheckConstraintOperation>().ToDictionary(c => c.Name, c => c.Sql);
+        var modelChecks = DesignModel(db).FindEntityType(typeof(Alert))!.GetCheckConstraints()
+            .ToDictionary(c => c.ModelName, c => c.Sql);
+        foreach (var (name, sql) in added)
+        {
+            Assert.Equal(modelChecks[name], sql);
+        }
+        var version = up.OfType<AddColumnOperation>().Single(c => c.Name == "version");
+        Assert.Equal(1, version.DefaultValue);
+        Assert.False(version.IsNullable);
+        Assert.Equal("alert_events", Assert.Single(up.OfType<CreateTableOperation>()).Name);
+        // The week-2 meter_readings index drift stays out of this migration.
+        Assert.DoesNotContain(up.OfType<CreateIndexOperation>(), i => i.Table == "meter_readings");
+        Assert.Contains("BEFORE UPDATE OR DELETE ON alert_events", Assert.IsType<SqlOperation>(up[^1]).Sql);
+
+        var down = migration.DownOperations;
+        Assert.Contains("RAISE EXCEPTION", Assert.IsType<SqlOperation>(down[0]).Sql);
+        Assert.Contains(down.OfType<DropTableOperation>(), t => t.Name == "alert_events");
+        var restored = down.OfType<AddCheckConstraintOperation>().ToDictionary(c => c.Name, c => c.Sql);
+        Assert.Equal("status IN ('open', 'resolved')", restored["ck_alerts_status"]);
     }
 
     [Fact]
@@ -70,12 +134,20 @@ public sealed class AlertSchemaTests
         var table = Assert.Single(up.OfType<CreateTableOperation>());
         Assert.Equal("alerts", table.Name);
         var checks = table.CheckConstraints.ToDictionary(c => c.Name, c => c.Sql);
-        var modelChecks = DesignModel(db).FindEntityType(typeof(Alert))!.GetCheckConstraints().ToList();
-        Assert.Equal(modelChecks.Count, checks.Count);
-        foreach (var check in modelChecks)
+        // The model's checks, except those the acknowledgment migration replaced:
+        // those must be what its Down restores.
+        var expected = DesignModel(db).FindEntityType(typeof(Alert))!.GetCheckConstraints()
+            .ToDictionary(c => c.ModelName, c => c.Sql);
+        var later = new AddAlertAcknowledgment();
+        foreach (var added in later.UpOperations.OfType<AddCheckConstraintOperation>())
         {
-            Assert.Equal(check.Sql, checks[check.ModelName]);
+            expected.Remove(added.Name);
         }
+        foreach (var restored in later.DownOperations.OfType<AddCheckConstraintOperation>())
+        {
+            expected[restored.Name] = restored.Sql;
+        }
+        Assert.Equal(expected.OrderBy(c => c.Key), checks.OrderBy(c => c.Key));
         Assert.All(up.OfType<CreateIndexOperation>(), i => Assert.Equal("alerts", i.Table));
 
         var backfill = Assert.IsType<SqlOperation>(up[^1]);

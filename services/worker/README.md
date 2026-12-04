@@ -67,9 +67,11 @@ does not prove an equipment fault.
 
 Every anomaly the job inserts raises an open alert in the same transaction,
 so an anomaly is never stored without its alert and concurrent runs raise it
-once. When a changed day supersedes an anomaly, its open alert is resolved as
-`superseded`; the alert raised for a new anomaly that overlaps it in time
-records it in `replaces_alert_id` (each alert is replaced at most once).
+once. When a changed day supersedes an anomaly, its open or acknowledged
+alert is resolved as `superseded` (next `version`, one `alert_events` row,
+the acknowledgment kept; alerts an operator resolved are left alone); the
+alert raised for a new anomaly that overlaps it in time records it in
+`replaces_alert_id` (each alert is replaced at most once).
 The job's JSON line adds `alertsRaised` and `alertsResolved`. Rules are in
 [ADR 0007](../../docs/adr/0007-alerts-from-anomalies.md).
 

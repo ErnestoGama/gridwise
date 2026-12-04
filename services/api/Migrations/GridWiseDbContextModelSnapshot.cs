@@ -28,6 +28,14 @@ namespace GridWise.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<Guid?>("AcknowledgedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("acknowledged_by_user_id");
+
                     b.Property<Guid>("AnomalyId")
                         .HasColumnType("uuid")
                         .HasColumnName("anomaly_id");
@@ -57,9 +65,18 @@ namespace GridWise.Api.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("resolution");
 
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_note");
+
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_user_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -71,11 +88,21 @@ namespace GridWise.Api.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_alerts");
 
                     b.HasAlternateKey("OrganizationId", "MeterId", "Id")
                         .HasName("ak_alerts_organization_id_meter_id_id");
+
+                    b.HasIndex("AcknowledgedByUserId")
+                        .HasDatabaseName("ix_alerts_acknowledged_by_user_id");
 
                     b.HasIndex("AnomalyId")
                         .IsUnique()
@@ -84,6 +111,9 @@ namespace GridWise.Api.Migrations
                     b.HasIndex("ReplacesAlertId")
                         .IsUnique()
                         .HasDatabaseName("ux_alerts_replaces_alert_id");
+
+                    b.HasIndex("ResolvedByUserId")
+                        .HasDatabaseName("ix_alerts_resolved_by_user_id");
 
                     b.HasIndex("OrganizationId", "MeterId", "AnomalyId")
                         .HasDatabaseName("ix_alerts_organization_meter_anomaly");
@@ -101,11 +131,88 @@ namespace GridWise.Api.Migrations
                         {
                             t.HasCheckConstraint("ck_alerts_replaces_alert_id", "replaces_alert_id IS NULL OR replaces_alert_id <> id");
 
-                            t.HasCheckConstraint("ck_alerts_resolution", "resolution IS NULL OR resolution IN ('superseded')");
+                            t.HasCheckConstraint("ck_alerts_resolution", "resolution IS NULL OR resolution IN ('superseded', 'action_taken', 'expected_usage')");
 
-                            t.HasCheckConstraint("ck_alerts_state", "(status = 'open' AND resolution IS NULL AND resolved_at IS NULL) OR (status = 'resolved' AND resolution IS NOT NULL AND resolved_at IS NOT NULL AND resolved_at >= raised_at)");
+                            t.HasCheckConstraint("ck_alerts_resolution_note", "resolution_note IS NULL OR (char_length(resolution_note) BETWEEN 1 AND 500)");
 
-                            t.HasCheckConstraint("ck_alerts_status", "status IN ('open', 'resolved')");
+                            t.HasCheckConstraint("ck_alerts_state", "(status = 'open' AND acknowledged_at IS NULL AND acknowledged_by_user_id IS NULL AND resolution IS NULL AND resolved_at IS NULL AND resolved_by_user_id IS NULL AND resolution_note IS NULL) OR (status = 'acknowledged' AND acknowledged_at IS NOT NULL AND acknowledged_by_user_id IS NOT NULL AND acknowledged_at >= raised_at AND resolution IS NULL AND resolved_at IS NULL AND resolved_by_user_id IS NULL AND resolution_note IS NULL) OR (status = 'resolved' AND resolution IS NOT NULL AND resolved_at IS NOT NULL AND resolved_at >= raised_at AND (acknowledged_at IS NULL) = (acknowledged_by_user_id IS NULL) AND (acknowledged_at IS NULL OR acknowledged_at >= raised_at) AND ((resolution = 'superseded' AND resolved_by_user_id IS NULL AND resolution_note IS NULL) OR (resolution <> 'superseded' AND resolved_by_user_id IS NOT NULL AND resolution_note IS NOT NULL)))");
+
+                            t.HasCheckConstraint("ck_alerts_status", "status IN ('open', 'acknowledged', 'resolved')");
+
+                            t.HasCheckConstraint("ck_alerts_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Alerts.AlertEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("AlertId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_id");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("resolution");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("type");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_alert_events");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_alert_events_actor_user_id");
+
+                    b.HasIndex("AlertId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_events_alert_version");
+
+                    b.HasIndex("OrganizationId", "MeterId", "AlertId")
+                        .HasDatabaseName("ix_alert_events_organization_meter_alert");
+
+                    b.ToTable("alert_events", t =>
+                        {
+                            t.HasCheckConstraint("ck_alert_events_note", "note IS NULL OR (char_length(note) BETWEEN 1 AND 500)");
+
+                            t.HasCheckConstraint("ck_alert_events_resolution", "resolution IS NULL OR resolution IN ('superseded', 'action_taken', 'expected_usage')");
+
+                            t.HasCheckConstraint("ck_alert_events_shape", "(type = 'acknowledged' AND actor_user_id IS NOT NULL AND resolution IS NULL) OR (type = 'resolved' AND actor_user_id IS NOT NULL AND resolution IS NOT NULL AND resolution <> 'superseded' AND note IS NOT NULL) OR (type = 'superseded' AND actor_user_id IS NULL AND resolution IS NULL AND note IS NULL)");
+
+                            t.HasCheckConstraint("ck_alert_events_type", "type IN ('acknowledged', 'resolved', 'superseded')");
+
+                            t.HasCheckConstraint("ck_alert_events_version", "version >= 2");
                         });
                 });
 
@@ -1113,6 +1220,18 @@ namespace GridWise.Api.Migrations
 
             modelBuilder.Entity("GridWise.Api.Alerts.Alert", b =>
                 {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "AcknowledgedBy")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_alerts_users_acknowledged_by");
+
+                    b.HasOne("GridWise.Api.Identity.AppUser", "ResolvedBy")
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_alerts_users_resolved_by");
+
                     b.HasOne("GridWise.Api.Sites.Meter", "Meter")
                         .WithMany()
                         .HasForeignKey("OrganizationId", "MeterId")
@@ -1136,9 +1255,32 @@ namespace GridWise.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_alerts_alerts_replaces");
 
+                    b.Navigation("AcknowledgedBy");
+
                     b.Navigation("Anomaly");
 
                     b.Navigation("Meter");
+
+                    b.Navigation("ResolvedBy");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Alerts.AlertEvent", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_alert_events_users_actor");
+
+                    b.HasOne("GridWise.Api.Alerts.Alert", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "AlertId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alert_events_alerts");
+
+                    b.Navigation("Actor");
                 });
 
             modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>

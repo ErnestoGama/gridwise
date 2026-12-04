@@ -1,4 +1,4 @@
-"""Anomaly job and alerts against PostgreSQL (AC-05.17 to AC-05.20, AC-05.21 to AC-05.25).
+"""Anomaly job and alerts against PostgreSQL (AC-05.17 to AC-05.25, AC-05.33 to AC-05.35).
 
 Needs a database migrated with the API's EF Core migrations; skipped unless
 ``GRIDWISE_TEST_DATABASE_URL`` is set. Each test creates its own
@@ -37,7 +37,13 @@ class AnomalyJobTests(unittest.TestCase):
         self.meter = str(uuid.uuid4())
         self.other_meter = str(uuid.uuid4())
         self.clock = T0
+        self.user = str(uuid.uuid4())
         with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users (id, email, normalized_email, display_name, password_hash, failed_login_count, "
+                "created_at, updated_at) VALUES (%s, %s, %s, 'Test Operator', '', 0, now(), now())",
+                (self.user, f"op-{self.user[:8]}@example.test", f"OP-{self.user[:8].upper()}@EXAMPLE.TEST"),
+            )
             for org, meter in ((self.org, self.meter), (self.other_org, self.other_meter)):
                 building = str(uuid.uuid4())
                 cur.execute(
@@ -71,7 +77,10 @@ class AnomalyJobTests(unittest.TestCase):
     def tearDown(self):
         self.conn.rollback()
         with self.conn.transaction(), self.conn.cursor() as cur:
+            # alert_events is append-only; skip its trigger to clean up.
+            cur.execute("SET LOCAL session_replication_role = replica")
             for org in (self.org, self.other_org):
+                cur.execute("DELETE FROM alert_events WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM alerts WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM meter_anomalies WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM anomaly_evaluations WHERE organization_id = %s", (org,))
@@ -81,6 +90,7 @@ class AnomalyJobTests(unittest.TestCase):
                 cur.execute("DELETE FROM meters WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM buildings WHERE organization_id = %s", (org,))
                 cur.execute("DELETE FROM organizations WHERE id = %s", (org,))
+            cur.execute("DELETE FROM users WHERE id = %s", (self.user,))
         self.conn.close()
 
     def run_job(self, conn=None, first=DAY, days=1):
@@ -118,6 +128,28 @@ class AnomalyJobTests(unittest.TestCase):
             "WHERE a.organization_id = %s ORDER BY a.raised_at, m.starts_at",
             org or self.org,
         )
+
+    def events(self, alert_id):
+        return self.query(
+            "SELECT version, type, resolution, actor_user_id IS NULL, note, occurred_at FROM alert_events "
+            "WHERE alert_id = %s ORDER BY version",
+            alert_id,
+        )
+
+    def acknowledge(self, alert_id, at):
+        """What the API does: status, who and when, next version, one event."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE alerts SET status = 'acknowledged', acknowledged_at = %s, acknowledged_by_user_id = %s, "
+                "version = version + 1 WHERE id = %s RETURNING version",
+                (at, self.user, alert_id),
+            )
+            (version,) = cur.fetchone()
+            cur.execute(
+                "INSERT INTO alert_events (id, organization_id, meter_id, alert_id, version, type, actor_user_id, "
+                "note, occurred_at) VALUES (gen_random_uuid(), %s, %s, %s, %s, 'acknowledged', %s, NULL, %s)",
+                (self.org, self.meter, alert_id, version, self.user, at),
+            )
 
     def test_overnight_load_is_stored_with_its_evaluation(self):
         result = self.run_job()
@@ -242,6 +274,88 @@ class AnomalyJobTests(unittest.TestCase):
         self.assertFalse(old[8])
         self.assertEqual((new[1], new[5], new[8]), ("open", old_id, True))
         self.assertEqual(new[7] - new[6], timedelta(hours=2))
+        # The worker's change is recorded like an operator's, with the next version.
+        self.assertEqual(self.events(old_id), [(2, "superseded", None, True, None, self.clock)])
+        self.assertEqual(self.query("SELECT version FROM alerts WHERE id = %s", old_id), [(2,)])
+        self.assertEqual(self.events(new[0]), [])
+
+    def test_changed_day_resolves_an_acknowledged_alert_after_its_acknowledgment(self):
+        self.run_job()
+        ((alert_id, *_),) = self.alerts()
+        # Acknowledged after the next run takes its clock: resolved_at must not precede it.
+        acknowledged_at = self.clock + timedelta(minutes=5)
+        self.acknowledge(alert_id, acknowledged_at)
+        self.flag_spike(DAY_START + timedelta(hours=3))
+        result = self.run_job()
+        self.assertEqual((result["alertsRaised"], result["alertsResolved"]), (1, 1))
+        old, new = self.alerts()
+        self.assertEqual(old[:3], (alert_id, "resolved", "superseded"))
+        self.assertEqual(old[4], acknowledged_at)
+        self.assertEqual(
+            self.query("SELECT version, acknowledged_by_user_id::text FROM alerts WHERE id = %s", alert_id),
+            [(3, self.user)],
+        )
+        self.assertEqual(
+            [(v, t) for v, t, *_ in self.events(alert_id)], [(2, "acknowledged"), (3, "superseded")]
+        )
+        self.assertEqual(new[5], alert_id)
+
+    def test_alert_resolved_by_an_operator_is_left_alone_when_its_anomaly_is_superseded(self):
+        self.run_job()
+        ((alert_id, *_),) = self.alerts()
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE alerts SET status = 'resolved', resolution = 'action_taken', resolved_at = %s, "
+                "resolved_by_user_id = %s, resolution_note = 'Heating schedule fixed', version = 2 WHERE id = %s",
+                (self.clock, self.user, alert_id),
+            )
+        self.flag_spike(DAY_START + timedelta(hours=3))
+        result = self.run_job()
+        self.assertEqual((result["alertsRaised"], result["alertsResolved"]), (1, 0))
+        old, new = self.alerts()
+        self.assertEqual(old[:3], (alert_id, "resolved", "action_taken"))
+        self.assertEqual(self.query("SELECT version FROM alerts WHERE id = %s", alert_id), [(2,)])
+        self.assertEqual(self.events(alert_id), [])
+        # Only alerts resolved in the same save can be replaced.
+        self.assertEqual((new[1], new[5]), ("open", None))
+
+    def test_database_keeps_the_acknowledgment_workflow_consistent(self):
+        self.run_job()
+        ((alert_id, *_),) = self.alerts()
+        for sql in (
+            "UPDATE alerts SET status = 'acknowledged' WHERE id = %s",  # nobody acknowledged it
+            "UPDATE alerts SET status = 'acknowledged', acknowledged_at = raised_at - interval '1 minute', "
+            f"acknowledged_by_user_id = '{self.user}' WHERE id = %s",  # before it was raised
+            "UPDATE alerts SET status = 'resolved', resolution = 'action_taken', resolved_at = raised_at "
+            "WHERE id = %s",  # an operator resolution without operator or note
+            "UPDATE alerts SET status = 'resolved', resolution = 'superseded', resolved_at = raised_at, "
+            "resolution_note = 'x' WHERE id = %s",  # the worker never writes a note
+            "UPDATE alerts SET version = 0 WHERE id = %s",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(psycopg.errors.CheckViolation):
+                with self.conn.transaction(), self.conn.cursor() as cur:
+                    cur.execute(sql, (alert_id,))
+        self.acknowledge(alert_id, self.clock)
+        with self.assertRaises(psycopg.errors.UniqueViolation):  # one event per version
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO alert_events SELECT gen_random_uuid(), organization_id, meter_id, alert_id, version, "
+                    "type, resolution, actor_user_id, note, occurred_at FROM alert_events WHERE alert_id = %s",
+                    (alert_id,),
+                )
+        with self.assertRaises(psycopg.errors.CheckViolation):  # a resolution event needs a note
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO alert_events (id, organization_id, meter_id, alert_id, version, type, resolution, "
+                    "actor_user_id, occurred_at) VALUES (gen_random_uuid(), %s, %s, %s, 3, 'resolved', "
+                    "'expected_usage', %s, now())",
+                    (self.org, self.meter, alert_id, self.user),
+                )
+        for sql in ("UPDATE alert_events SET note = 'changed' WHERE alert_id = %s",
+                    "DELETE FROM alert_events WHERE alert_id = %s"):
+            with self.subTest(sql=sql), self.assertRaises(psycopg.errors.RestrictViolation):
+                with self.conn.transaction(), self.conn.cursor() as cur:
+                    cur.execute(sql, (alert_id,))
 
     def test_concurrent_runs_raise_one_alert(self):
         errors = []

@@ -2,7 +2,7 @@
 
 Every current anomaly gets one alert, written in the transaction that stores
 the anomaly. When a later evaluation of the same day supersedes an anomaly,
-its open alert is resolved as ``superseded``; an alert raised in the same
+its open or acknowledged alert is resolved as ``superseded``; an alert raised in the same
 transaction for an anomaly that overlaps the old one in time records it as
 ``replaces_alert_id``, so the inbox can say "this replaces an earlier alert"
 instead of showing two unrelated ones.
@@ -15,8 +15,13 @@ from datetime import datetime
 from typing import Sequence
 
 OPEN = "open"
+ACKNOWLEDGED = "acknowledged"
 RESOLVED = "resolved"
 SUPERSEDED = "superseded"
+
+# Statuses the worker resolves when their anomaly is superseded. Operators
+# acknowledge and resolve alerts through the API (ADR 0008).
+UNRESOLVED = (OPEN, ACKNOWLEDGED)
 
 
 @dataclass(frozen=True)

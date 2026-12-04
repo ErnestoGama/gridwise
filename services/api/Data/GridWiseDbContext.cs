@@ -28,6 +28,7 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<AnomalyEvaluation> AnomalyEvaluations => Set<AnomalyEvaluation>();
     public DbSet<MeterAnomaly> MeterAnomalies => Set<MeterAnomaly>();
     public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GridWiseDbContext).Assembly);

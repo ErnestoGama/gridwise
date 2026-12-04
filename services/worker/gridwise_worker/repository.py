@@ -196,9 +196,11 @@ def save_evaluation(
     rule_version)`` index decides between concurrent workers. On a changed
     day, anomalies found again unchanged are kept as they are, the others are
     marked superseded (never deleted) and new ones are inserted. Every new
-    anomaly raises an open alert; the open alert of a superseded anomaly is
-    resolved as ``superseded`` and linked from the alert of an overlapping
-    replacement (see ``alerts.py``).
+    anomaly raises an open alert; the open or acknowledged alert of a
+    superseded anomaly is resolved as ``superseded`` (with an ``alert_events``
+    row and the next version) and linked from the alert of an overlapping
+    replacement (see ``alerts.py``). Alerts an operator already resolved are
+    left alone.
     """
     with conn.transaction(), conn.cursor() as cur:
         cur.execute(
@@ -251,15 +253,29 @@ def save_evaluation(
                 "UPDATE meter_anomalies SET superseded_at = %s, updated_at = %s WHERE id = ANY(%s)",
                 (now, now, stale),
             )
+            # Open and acknowledged alerts alike; an operator's resolution stays.
+            # The version bump makes an operator change from an older read fail.
+            # resolved_at never precedes the raise or an acknowledgment that
+            # landed after this run took ``now``.
             cur.execute(
-                "UPDATE alerts AS a SET status = %s, resolution = %s, resolved_at = %s, updated_at = %s "
+                "UPDATE alerts AS a SET status = %s, resolution = %s, "
+                "resolved_at = GREATEST(%s, a.raised_at, COALESCE(a.acknowledged_at, a.raised_at)), "
+                "version = a.version + 1, updated_at = %s "
                 "FROM meter_anomalies AS m WHERE m.id = a.anomaly_id AND a.organization_id = %s "
-                "AND a.meter_id = %s AND a.anomaly_id = ANY(%s) AND a.status = %s "
-                "RETURNING a.id, m.starts_at, m.ends_at",
+                "AND a.meter_id = %s AND a.anomaly_id = ANY(%s) AND a.status = ANY(%s) "
+                "RETURNING a.id, m.starts_at, m.ends_at, a.version, a.resolved_at",
                 (alerts.RESOLVED, alerts.SUPERSEDED, now, now, organization_id, evaluation.meter_id, stale,
-                 alerts.OPEN),
+                 list(alerts.UNRESOLVED)),
             )
-            resolved = [alerts.Period(r[0], r[1], r[2]) for r in cur.fetchall()]
+            rows = cur.fetchall()
+            resolved = [alerts.Period(r[0], r[1], r[2]) for r in rows]
+            for alert_id, _, _, version, resolved_at in rows:
+                cur.execute(
+                    "INSERT INTO alert_events (id, organization_id, meter_id, alert_id, version, type, resolution, "
+                    "actor_user_id, note, occurred_at) VALUES (%s, %s, %s, %s, %s, %s, NULL, NULL, NULL, %s)",
+                    (uuid7(), organization_id, evaluation.meter_id, alert_id, version, alerts.SUPERSEDED,
+                     resolved_at),
+                )
         inserted = [
             alerts.Period(_insert_anomaly(cur, organization_id, evaluation_id, evaluation, a, now), a.starts_at,
                           a.ends_at)
@@ -313,6 +329,7 @@ def _insert_alert(cur: psycopg.Cursor, organization_id: str, meter_id: str, anom
                   now: datetime) -> None:
     cur.execute(
         "INSERT INTO alerts (id, organization_id, meter_id, anomaly_id, status, resolution, raised_at, resolved_at, "
-        "replaces_alert_id, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, NULL, %s, NULL, %s, %s, %s)",
+        "replaces_alert_id, version, created_at, updated_at) "
+        "VALUES (%s, %s, %s, %s, %s, NULL, %s, NULL, %s, 1, %s, %s)",
         (uuid7(), organization_id, meter_id, anomaly_id, alerts.OPEN, now, replaces_alert_id, now, now),
     )

@@ -1,6 +1,6 @@
 # Week 05 acceptance cases — Anomalies and alerts
 
-Plan weeks 7–8. Decisions: [ADR 0005](../adr/0005-meter-baselines-in-the-worker.md), [ADR 0006](../adr/0006-deterministic-anomaly-rules.md), [ADR 0007](../adr/0007-alerts-from-anomalies.md).
+Plan weeks 7–8. Decisions: [ADR 0005](../adr/0005-meter-baselines-in-the-worker.md), [ADR 0006](../adr/0006-deterministic-anomaly-rules.md), [ADR 0007](../adr/0007-alerts-from-anomalies.md), [ADR 0008](../adr/0008-alert-acknowledgment-workflow.md).
 
 ## Baselines (worker)
 
@@ -45,3 +45,15 @@ Plan weeks 7–8. Decisions: [ADR 0005](../adr/0005-meter-baselines-in-the-worke
 | AC-05.27 | The detail shows the period on the clock that defined the day, the ratio to expected, the evaluation's counts, replacement links and an explanation from stored numbers only (24:00 for runs cut at midnight, no ratio when nothing was expected) | `Detail_explains…`, `Explanation_ends…` |
 | AC-05.28 | Alerts of other organizations are not found; sign-in is required | `Alerts_of_other_organizations…` |
 | AC-05.29 | Unknown filter values, cursors and limits are refused by field | `Invalid_filters_are_refused_by_field` |
+
+## Acknowledgment workflow
+
+| ID | Case | Check |
+|---|---|---|
+| AC-05.30 | Any member acknowledges an open alert and resolves open or acknowledged ones with `action_taken`/`expected_usage` and a note; the detail shows who, when, the version, the next allowed actions and the history (raised, acknowledged, resolved) | `Operators_acknowledge_then_resolve…`, `Open_alerts_can_be_resolved_directly…` |
+| AC-05.31 | A change from an old version is `409 stale_version` and changes nothing; a move the status does not allow (twice, after resolution, on a superseded alert) is `409 invalid_transition`; ten concurrent acknowledgments store one | `A_change_from_an_old_version…`, live check on PostgreSQL 17 |
+| AC-05.32 | Missing/invalid versions, missing or blank notes, notes over 500 characters or with control characters and `superseded` or unknown resolutions are refused by field before anything changes | `Invalid_commands_are_refused_by_field…`, `Notes_are_trimmed…` |
+| AC-05.33 | When the worker supersedes an open or acknowledged alert it bumps the version, records a `superseded` event without operator, keeps the acknowledgment and never resolves before it; an operator-resolved alert is left alone | `test_changed_day_resolves_an_acknowledged_alert…`, `test_alert_resolved_by_an_operator…` (PostgreSQL) |
+| AC-05.34 | The database refuses acknowledgments without who/when or before the raise, operator resolutions without operator or note, worker resolutions with a note, version < 1, a second event for a version, resolution events without a note, and any update or delete of events | `test_database_keeps_the_acknowledgment_workflow_consistent`, `AlertSchemaTests` |
+| AC-05.35 | `AddAlertAcknowledgment` starts existing alerts at version 1; `Down` refuses while operator work exists and otherwise restores the earlier checks; a second `Up` works | `Acknowledgment_migration…`, Down/re-Up on PostgreSQL 17 |
+| AC-05.36 | Other organizations' alerts cannot be acknowledged or resolved (404), sign-in is required, and notes never appear in logs | `Alerts_of_other_organizations_cannot_be_worked…`, live log check |
