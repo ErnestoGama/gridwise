@@ -21,6 +21,146 @@ namespace GridWise.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ComputedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("computed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("ExcludedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_readings");
+
+                    b.Property<int>("ExpectedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("expected_readings");
+
+                    b.Property<int>("IntervalMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("interval_minutes");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("RuleVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("rule_version");
+
+                    b.Property<string>("SourceDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_digest")
+                        .IsFixedLength();
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("UsedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("used_readings");
+
+                    b.Property<DateTimeOffset>("WindowEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_end");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_start");
+
+                    b.HasKey("Id")
+                        .HasName("pk_meter_baselines");
+
+                    b.HasIndex("MeterId", "WindowEnd", "RuleVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_meter_baselines_meter_window_end_rule_version");
+
+                    b.HasIndex("OrganizationId", "MeterId", "WindowEnd")
+                        .HasDatabaseName("ix_meter_baselines_organization_meter_window_end");
+
+                    b.ToTable("meter_baselines", t =>
+                        {
+                            t.HasCheckConstraint("ck_meter_baselines_counts", "expected_readings > 0 AND used_readings >= 0 AND excluded_readings >= 0 AND used_readings + excluded_readings <= expected_readings");
+
+                            t.HasCheckConstraint("ck_meter_baselines_interval_minutes", "interval_minutes IN (5, 10, 15, 30, 60)");
+
+                            t.HasCheckConstraint("ck_meter_baselines_rule_version", "rule_version > 0");
+
+                            t.HasCheckConstraint("ck_meter_baselines_source_digest", "source_digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_meter_baselines_window", "window_end > window_start");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterBaselineSlot", b =>
+                {
+                    b.Property<Guid>("BaselineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("baseline_id");
+
+                    b.Property<string>("DayType")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("day_type");
+
+                    b.Property<int>("SlotMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_minute");
+
+                    b.Property<decimal?>("MedianKwh")
+                        .HasPrecision(13, 4)
+                        .HasColumnType("numeric(13,4)")
+                        .HasColumnName("median_kwh");
+
+                    b.Property<decimal?>("P10Kwh")
+                        .HasPrecision(13, 4)
+                        .HasColumnType("numeric(13,4)")
+                        .HasColumnName("p10_kwh");
+
+                    b.Property<decimal?>("P90Kwh")
+                        .HasPrecision(13, 4)
+                        .HasColumnType("numeric(13,4)")
+                        .HasColumnName("p90_kwh");
+
+                    b.Property<int>("SampleCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("sample_count");
+
+                    b.HasKey("BaselineId", "DayType", "SlotMinute")
+                        .HasName("pk_meter_baseline_slots");
+
+                    b.ToTable("meter_baseline_slots", t =>
+                        {
+                            t.HasCheckConstraint("ck_meter_baseline_slots_day_type", "day_type IN ('weekday', 'weekend')");
+
+                            t.HasCheckConstraint("ck_meter_baseline_slots_sample_count", "sample_count >= 0");
+
+                            t.HasCheckConstraint("ck_meter_baseline_slots_slot_minute", "slot_minute >= 0 AND slot_minute < 1440 AND slot_minute % 5 = 0");
+
+                            t.HasCheckConstraint("ck_meter_baseline_slots_statistics", "(median_kwh IS NULL AND p10_kwh IS NULL AND p90_kwh IS NULL) OR (median_kwh IS NOT NULL AND p10_kwh IS NOT NULL AND p90_kwh IS NOT NULL AND sample_count > 0 AND p10_kwh >= 0 AND p10_kwh <= median_kwh AND median_kwh <= p90_kwh)");
+                        });
+                });
+
             modelBuilder.Entity("GridWise.Api.Identity.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -656,6 +796,31 @@ namespace GridWise.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>
+                {
+                    b.HasOne("GridWise.Api.Sites.Meter", "Meter")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_meter_baselines_meters_organization_id_meter_id");
+
+                    b.Navigation("Meter");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterBaselineSlot", b =>
+                {
+                    b.HasOne("GridWise.Api.Analytics.MeterBaseline", "Baseline")
+                        .WithMany("Slots")
+                        .HasForeignKey("BaselineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_meter_baseline_slots_meter_baselines_baseline_id");
+
+                    b.Navigation("Baseline");
+                });
+
             modelBuilder.Entity("GridWise.Api.Identity.Membership", b =>
                 {
                     b.HasOne("GridWise.Api.Identity.Organization", "Organization")
@@ -803,6 +968,11 @@ namespace GridWise.Api.Migrations
                         .HasConstraintName("fk_telemetry_batch_conflicts_telemetry_batches_batch_id");
 
                     b.Navigation("Batch");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>
+                {
+                    b.Navigation("Slots");
                 });
 
             modelBuilder.Entity("GridWise.Api.Identity.AppUser", b =>

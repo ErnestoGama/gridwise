@@ -108,9 +108,10 @@ gridwise/
 ## Documentation
 
 - [Architecture decisions](docs/adr/)
-- Acceptance cases: [week 1](docs/acceptance/week-01-foundation-and-meter-fixtures.md), [week 3](docs/acceptance/week-03-data-quality-and-live-dashboard.md), [week 4](docs/acceptance/week-04-tariffs-and-costs.md)
-- [Progress notes](docs/progress/): [week 1](docs/progress/week-01.md), [week 2](docs/progress/week-02.md), [week 3](docs/progress/week-03.md), [week 4](docs/progress/week-04.md)
+- Acceptance cases: [week 1](docs/acceptance/week-01-foundation-and-meter-fixtures.md), [week 3](docs/acceptance/week-03-data-quality-and-live-dashboard.md), [week 4](docs/acceptance/week-04-tariffs-and-costs.md), [week 5](docs/acceptance/week-05-anomalies-and-alerts.md)
+- [Progress notes](docs/progress/): [week 1](docs/progress/week-01.md), [week 2](docs/progress/week-02.md), [week 3](docs/progress/week-03.md), [week 4](docs/progress/week-04.md), [week 5](docs/progress/week-05.md)
 - [API: identity, buildings, meters, telemetry, quality flags, realtime and errors](services/api/README.md)
+- [Analytics worker: meter baselines](services/worker/README.md)
 - [Synthetic meter data generator](packages/fixtures/README.md)
 
 ## Getting started
