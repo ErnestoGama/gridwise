@@ -32,11 +32,42 @@ Running it again over the same data changes nothing.
 | `meter_baselines` | One row per meter, window end and rule version: time zone, interval, window, expected/used/excluded readings, SHA-256 source digest, `computed_at` |
 | `meter_baseline_slots` | Per baseline, day type and local slot start (minutes after midnight): sample count, and `median_kwh`/`p10_kwh`/`p90_kwh` when there are at least 3 samples |
 
+## Anomalies
+
+Compares each local day of a meter with the latest baseline whose window
+ended before that day started: runs of at least 2 consecutive readings
+(30 minutes or more) that are ≥ 1.25 × the slot's p90 and ≥ 1 kW above its
+median. Runs starting between 00:00 and 05:00 local time are
+`overnight_load`, others `high_consumption`; severity is `high` from 3× the
+median energy, `medium` from 2×. Missing readings, slots without statistics
+and spike-flagged readings end a run and are counted, never treated as
+normal. Rules are described in
+[ADR 0006](../../docs/adr/0006-deterministic-anomaly-rules.md).
+
+```bash
+python -m gridwise_worker baselines --as-of 2026-06-30T22:00:00Z     # baseline ending when 1 July starts in Madrid
+python -m gridwise_worker anomalies --date 2026-07-01                 # one local date, on each building's clock
+python -m gridwise_worker anomalies --date 2026-07-01 --days 7 --organization <organization id>
+```
+
+Without `--date` the job evaluates yesterday (UTC date). It prints one JSON
+line with evaluations `created`, `updated`, `unchanged`, `anomaliesRaised`,
+`anomaliesSuperseded` and skipped days (`skippedNoBaseline`,
+`skippedNoReadings`, `skippedUnknownTimeZone`).
+
+| Table | Contents |
+|---|---|
+| `anomaly_evaluations` | One row per meter, local date and rule version: baseline used, UTC day bounds, expected/compared/unknown/excluded readings, anomaly count, SHA-256 source digest |
+| `meter_anomalies` | Kind, severity, UTC start/end, reading count, observed / expected (sum of medians) / upper (sum of p90) kWh; `superseded_at` when a later evaluation of the day replaced it |
+
+An anomaly means the meter drew more than usual for that time of day; it
+does not prove an equipment fault.
+
 ## Tests
 
 ```bash
-python -m pytest                                                      # rules only
-GRIDWISE_TEST_DATABASE_URL=postgresql://… python -m pytest            # plus the job against a migrated database
+python -m pytest                                                      # rules only (baselines, anomalies)
+GRIDWISE_TEST_DATABASE_URL=postgresql://… python -m pytest            # plus both jobs against a migrated database
 ```
 
 Database tests create their own organizations and delete what they wrote.

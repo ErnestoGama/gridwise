@@ -1,7 +1,7 @@
 [project]
 name = "gridwise-worker"
 version = "0.1.0"
-description = "GridWise analytics worker: meter baselines computed from stored readings"
+description = "GridWise analytics worker: meter baselines and anomaly rules computed from stored readings"
 requires-python = ">=3.11"
 dependencies = ["psycopg[binary]>=3.2,<4"]
 

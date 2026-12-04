@@ -24,6 +24,8 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<BuildingTariff> BuildingTariffs => Set<BuildingTariff>();
     public DbSet<MeterBaseline> MeterBaselines => Set<MeterBaseline>();
     public DbSet<MeterBaselineSlot> MeterBaselineSlots => Set<MeterBaselineSlot>();
+    public DbSet<AnomalyEvaluation> AnomalyEvaluations => Set<AnomalyEvaluation>();
+    public DbSet<MeterAnomaly> MeterAnomalies => Set<MeterAnomaly>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(GridWiseDbContext).Assembly);

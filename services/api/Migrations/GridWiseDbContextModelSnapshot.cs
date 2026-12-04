@@ -3,6 +3,7 @@ using System;
 using GridWise.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
@@ -20,6 +21,227 @@ namespace GridWise.Api.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AnomalyCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("anomaly_count");
+
+                    b.Property<Guid>("BaselineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("baseline_id");
+
+                    b.Property<int>("ComparedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("compared_readings");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DayEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("day_end");
+
+                    b.Property<DateTimeOffset>("DayStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("day_start");
+
+                    b.Property<DateTimeOffset>("EvaluatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("evaluated_at");
+
+                    b.Property<int>("ExcludedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_readings");
+
+                    b.Property<int>("ExpectedReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("expected_readings");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("local_date");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("RuleVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("rule_version");
+
+                    b.Property<string>("SourceDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("source_digest")
+                        .IsFixedLength();
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<int>("UnknownReadings")
+                        .HasColumnType("integer")
+                        .HasColumnName("unknown_readings");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_anomaly_evaluations");
+
+                    b.HasAlternateKey("OrganizationId", "MeterId", "Id")
+                        .HasName("ak_anomaly_evaluations_organization_id_meter_id_id");
+
+                    b.HasIndex("MeterId", "LocalDate", "RuleVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_anomaly_evaluations_meter_local_date_rule_version");
+
+                    b.HasIndex("OrganizationId", "MeterId", "BaselineId")
+                        .HasDatabaseName("ix_anomaly_evaluations_organization_meter_baseline");
+
+                    b.HasIndex("OrganizationId", "MeterId", "LocalDate")
+                        .HasDatabaseName("ix_anomaly_evaluations_organization_meter_local_date");
+
+                    b.ToTable("anomaly_evaluations", t =>
+                        {
+                            t.HasCheckConstraint("ck_anomaly_evaluations_counts", "expected_readings > 0 AND compared_readings >= 0 AND unknown_readings >= 0 AND excluded_readings >= 0 AND anomaly_count >= 0 AND compared_readings + unknown_readings + excluded_readings <= expected_readings");
+
+                            t.HasCheckConstraint("ck_anomaly_evaluations_day", "day_end > day_start");
+
+                            t.HasCheckConstraint("ck_anomaly_evaluations_rule_version", "rule_version > 0");
+
+                            t.HasCheckConstraint("ck_anomaly_evaluations_source_digest", "source_digest ~ '^[0-9a-f]{64}$'");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterAnomaly", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DetectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("detected_at");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<Guid>("EvaluationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evaluation_id");
+
+                    b.Property<decimal>("ExpectedKwh")
+                        .HasPrecision(17, 4)
+                        .HasColumnType("numeric(17,4)")
+                        .HasColumnName("expected_kwh");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("local_date");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<decimal>("ObservedKwh")
+                        .HasPrecision(15, 3)
+                        .HasColumnType("numeric(15,3)")
+                        .HasColumnName("observed_kwh");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("ReadingCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("reading_count");
+
+                    b.Property<int>("RuleVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("rule_version");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("severity");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<decimal>("UpperKwh")
+                        .HasPrecision(17, 4)
+                        .HasColumnType("numeric(17,4)")
+                        .HasColumnName("upper_kwh");
+
+                    b.HasKey("Id")
+                        .HasName("pk_meter_anomalies");
+
+                    b.HasIndex("OrganizationId", "StartsAt")
+                        .HasDatabaseName("ix_meter_anomalies_current_organization_starts_at")
+                        .HasFilter("superseded_at IS NULL");
+
+                    b.HasIndex("MeterId", "RuleVersion", "StartsAt")
+                        .IsUnique()
+                        .HasDatabaseName("ux_meter_anomalies_current_meter_rule_version_starts_at")
+                        .HasFilter("superseded_at IS NULL");
+
+                    b.HasIndex("OrganizationId", "MeterId", "EvaluationId")
+                        .HasDatabaseName("ix_meter_anomalies_organization_meter_evaluation");
+
+                    b.ToTable("meter_anomalies", t =>
+                        {
+                            t.HasCheckConstraint("ck_meter_anomalies_energy", "expected_kwh >= 0 AND upper_kwh >= expected_kwh AND observed_kwh > expected_kwh");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_kind", "kind IN ('overnight_load', 'high_consumption')");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_period", "ends_at > starts_at");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_reading_count", "reading_count >= 2");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_rule_version", "rule_version > 0");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_severity", "severity IN ('low', 'medium', 'high')");
+
+                            t.HasCheckConstraint("ck_meter_anomalies_superseded_at", "superseded_at IS NULL OR superseded_at >= detected_at");
+                        });
+                });
 
             modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>
                 {
@@ -90,6 +312,9 @@ namespace GridWise.Api.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_meter_baselines");
+
+                    b.HasAlternateKey("OrganizationId", "MeterId", "Id")
+                        .HasName("ak_meter_baselines_organization_id_meter_id_id");
 
                     b.HasIndex("MeterId", "WindowEnd", "RuleVersion")
                         .IsUnique()
@@ -672,12 +897,12 @@ namespace GridWise.Api.Migrations
                     b.HasKey("Id")
                         .HasName("pk_reading_quality_flags");
 
-                    b.HasIndex("OrganizationId", "MeterId", "IntervalStart")
-                        .HasDatabaseName("ix_reading_quality_flags_organization_meter_interval_start");
-
                     b.HasIndex("MeterId", "IntervalStart", "Kind")
                         .IsUnique()
                         .HasDatabaseName("ux_reading_quality_flags_meter_start_kind");
+
+                    b.HasIndex("OrganizationId", "MeterId", "IntervalStart")
+                        .HasDatabaseName("ix_reading_quality_flags_organization_meter_interval_start");
 
                     b.ToTable("reading_quality_flags", t =>
                         {
@@ -794,6 +1019,42 @@ namespace GridWise.Api.Migrations
 
                             t.HasCheckConstraint("ck_telemetry_batch_conflicts_reading_index", "reading_index >= 0 AND reading_index < 1000");
                         });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>
+                {
+                    b.HasOne("GridWise.Api.Sites.Meter", "Meter")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_anomaly_evaluations_meters_organization_id_meter_id");
+
+                    b.HasOne("GridWise.Api.Analytics.MeterBaseline", "Baseline")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "BaselineId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_anomaly_evaluations_meter_baselines_baseline");
+
+                    b.Navigation("Baseline");
+
+                    b.Navigation("Meter");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.MeterAnomaly", b =>
+                {
+                    b.HasOne("GridWise.Api.Analytics.AnomalyEvaluation", "Evaluation")
+                        .WithMany("Anomalies")
+                        .HasForeignKey("OrganizationId", "MeterId", "EvaluationId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_meter_anomalies_anomaly_evaluations_evaluation");
+
+                    b.Navigation("Evaluation");
                 });
 
             modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>
@@ -968,6 +1229,11 @@ namespace GridWise.Api.Migrations
                         .HasConstraintName("fk_telemetry_batch_conflicts_telemetry_batches_batch_id");
 
                     b.Navigation("Batch");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Analytics.AnomalyEvaluation", b =>
+                {
+                    b.Navigation("Anomalies");
                 });
 
             modelBuilder.Entity("GridWise.Api.Analytics.MeterBaseline", b =>

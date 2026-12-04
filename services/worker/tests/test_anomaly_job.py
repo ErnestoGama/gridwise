@@ -1,0 +1,210 @@
+"""Anomaly job against PostgreSQL (AC-05.17 to AC-05.20).
+
+Needs a database migrated with the API's EF Core migrations; skipped unless
+``GRIDWISE_TEST_DATABASE_URL`` is set. Each test creates its own
+organizations and removes everything it wrote.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import unittest
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+URL = os.environ.get("GRIDWISE_TEST_DATABASE_URL")
+
+if URL:
+    import psycopg
+
+    from gridwise_worker.jobs import run_anomalies, run_baselines
+
+UTC = timezone.utc
+AS_OF = datetime(2026, 6, 30, 22, tzinfo=UTC)  # local midnight in Madrid that starts 1 July
+DAY = date(2026, 7, 1)  # a Wednesday
+DAY_START = AS_OF
+T0 = datetime(2026, 7, 2, 6, tzinfo=UTC)
+
+
+@unittest.skipUnless(URL, "GRIDWISE_TEST_DATABASE_URL not set")
+class AnomalyJobTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = psycopg.connect(URL)
+        self.org = str(uuid.uuid4())
+        self.other_org = str(uuid.uuid4())
+        self.meter = str(uuid.uuid4())
+        self.other_meter = str(uuid.uuid4())
+        self.clock = T0
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            for org, meter in ((self.org, self.meter), (self.other_org, self.other_meter)):
+                building = str(uuid.uuid4())
+                cur.execute(
+                    "INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (%s, 'Test', %s, now(), now())",
+                    (org, "t-" + org[:8]),
+                )
+                cur.execute(
+                    "INSERT INTO buildings (id, organization_id, name, time_zone, created_at, updated_at) "
+                    "VALUES (%s, %s, 'Hall', 'Europe/Madrid', now(), now())",
+                    (building, org),
+                )
+                cur.execute(
+                    "INSERT INTO meters (id, organization_id, building_id, serial, kind, interval_minutes, created_at, updated_at) "
+                    "VALUES (%s, %s, %s, %s, 'main', 60, now(), now())",
+                    (meter, org, building, f"M-{meter[:8].upper()}"),
+                )
+            # 28 days of a flat 2 kWh per hour, then 1 July with 8 kWh from 01:00 to 05:00 local.
+            rows = []
+            start = AS_OF - timedelta(days=28)
+            for h in range(29 * 24):
+                moment = start + timedelta(hours=h)
+                overnight = moment >= DAY_START and 1 <= (moment - DAY_START).total_seconds() / 3600 < 5
+                for org, meter in ((self.org, self.meter), (self.other_org, self.other_meter)):
+                    rows.append((org, meter, moment, h, Decimal("8.000") if overnight else Decimal("2.000")))
+            cur.executemany(
+                "INSERT INTO meter_readings (organization_id, meter_id, reading_start, sequence, energy_kwh) VALUES (%s, %s, %s, %s, %s)",
+                rows,
+            )
+        run_baselines(self.conn, as_of=AS_OF, window_days=28, organization_id=self.org, now=T0)
+
+    def tearDown(self):
+        self.conn.rollback()
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            for org in (self.org, self.other_org):
+                cur.execute("DELETE FROM meter_anomalies WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM anomaly_evaluations WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM meter_baselines WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM reading_quality_flags WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM meter_readings WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM meters WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM buildings WHERE organization_id = %s", (org,))
+                cur.execute("DELETE FROM organizations WHERE id = %s", (org,))
+        self.conn.close()
+
+    def run_job(self, conn=None, first=DAY, days=1):
+        self.clock += timedelta(minutes=1)
+        return run_anomalies(conn or self.conn, first_date=first, days=days, organization_id=self.org,
+                             now=self.clock).as_dict()
+
+    def query(self, sql, *params):
+        with self.conn.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+        self.conn.commit()
+        return rows
+
+    def current(self):
+        return self.query(
+            "SELECT kind, severity, starts_at, ends_at, reading_count, observed_kwh, expected_kwh "
+            "FROM meter_anomalies WHERE organization_id = %s AND superseded_at IS NULL ORDER BY starts_at",
+            self.org,
+        )
+
+    def flag_spike(self, start):
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO reading_quality_flags (id, organization_id, meter_id, kind, interval_start, interval_end, "
+                "sequence, observed_kwh, baseline_kwh, rule_version, created_at, updated_at) "
+                "VALUES (%s, %s, %s, 'spike', %s, %s, 1, 8.000, 2.000, 1, now(), now())",
+                (str(uuid.uuid4()), self.org, self.meter, start, start + timedelta(hours=1)),
+            )
+
+    def test_overnight_load_is_stored_with_its_evaluation(self):
+        result = self.run_job()
+        self.assertEqual((result["created"], result["anomaliesRaised"]), (1, 1))
+
+        ((kind, sev, starts, ends, count, observed, expected),) = self.current()
+        self.assertEqual((kind, sev, count), ("overnight_load", "high", 4))
+        self.assertEqual((starts, ends), (DAY_START + timedelta(hours=1), DAY_START + timedelta(hours=5)))
+        self.assertEqual((observed, expected), (Decimal("32.000"), Decimal("8.0000")))
+
+        ((expected_readings, compared, unknown, excluded, anomaly_count, local_date, baseline_ok),) = self.query(
+            "SELECT e.expected_readings, e.compared_readings, e.unknown_readings, e.excluded_readings, e.anomaly_count, "
+            "e.local_date, b.window_end = %s FROM anomaly_evaluations e JOIN meter_baselines b ON b.id = e.baseline_id "
+            "WHERE e.organization_id = %s",
+            AS_OF, self.org,
+        )
+        self.assertEqual((expected_readings, compared, unknown, excluded, anomaly_count), (24, 24, 0, 0, 1))
+        self.assertEqual(local_date, DAY)
+        self.assertTrue(baseline_ok)
+
+    def test_rerun_over_unchanged_data_writes_nothing(self):
+        self.run_job()
+        before = self.query("SELECT * FROM anomaly_evaluations WHERE organization_id = %s", self.org)
+        result = self.run_job()
+        self.assertEqual((result["unchanged"], result["anomaliesRaised"]), (1, 0))
+        self.assertEqual(self.query("SELECT * FROM anomaly_evaluations WHERE organization_id = %s", self.org), before)
+
+    def test_changed_day_supersedes_instead_of_deleting(self):
+        self.run_job()
+        self.flag_spike(DAY_START + timedelta(hours=3))  # 03:00 local splits the run into 01-03 and a single 04:00
+        result = self.run_job()
+        self.assertEqual((result["updated"], result["anomaliesRaised"], result["anomaliesSuperseded"]), (1, 1, 1))
+        ((_, _, starts, ends, count, _, _),) = self.current()
+        self.assertEqual((ends - starts, count), (timedelta(hours=2), 2))
+        rows = self.query(
+            "SELECT count(*), count(superseded_at) FROM meter_anomalies WHERE organization_id = %s", self.org
+        )
+        self.assertEqual(rows, [(2, 1)])
+        ((excluded, anomaly_count),) = self.query(
+            "SELECT excluded_readings, anomaly_count FROM anomaly_evaluations WHERE organization_id = %s", self.org
+        )
+        self.assertEqual((excluded, anomaly_count), (1, 1))
+
+    def test_days_without_an_earlier_baseline_or_readings_are_skipped(self):
+        result = self.run_job(first=date(2026, 6, 20), days=1)  # the only baseline ends after this day starts
+        self.assertEqual((result["skippedNoBaseline"], result["created"]), (1, 0))
+        result = self.run_job(first=date(2026, 7, 3), days=1)
+        self.assertEqual((result["skippedNoReadings"], result["created"]), (1, 0))
+
+    def test_organization_scope_leaves_other_tenants_alone(self):
+        self.run_job(days=2)
+        self.assertEqual(
+            self.query("SELECT count(*) FROM anomaly_evaluations WHERE organization_id = %s", self.other_org), [(0,)]
+        )
+
+    def test_concurrent_runs_store_one_evaluation(self):
+        results, errors = [], []
+
+        def work():
+            try:
+                with psycopg.connect(URL) as conn:
+                    results.append(run_anomalies(conn, first_date=DAY, organization_id=self.org, now=T0).as_dict())
+            except Exception as exc:  # pragma: no cover - reported below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=work) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(sum(r["created"] for r in results), 1)
+        self.assertEqual(sum(r["unchanged"] for r in results), 5)
+        self.assertEqual(len(self.current()), 1)
+
+    def test_database_refuses_a_baseline_of_another_meter_and_a_second_current_anomaly(self):
+        self.run_job()
+        run_baselines(self.conn, as_of=AS_OF, window_days=28, organization_id=self.other_org, now=T0)
+        ((other_baseline,),) = self.query("SELECT id FROM meter_baselines WHERE organization_id = %s", self.other_org)
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute("UPDATE anomaly_evaluations SET baseline_id = %s WHERE organization_id = %s",
+                            (other_baseline, self.org))
+        with self.assertRaises(psycopg.errors.UniqueViolation):
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO meter_anomalies SELECT gen_random_uuid(), organization_id, meter_id, evaluation_id, kind, "
+                    "severity, rule_version, local_date, starts_at, ends_at, reading_count, observed_kwh, expected_kwh, "
+                    "upper_kwh, detected_at, NULL, created_at, updated_at FROM meter_anomalies WHERE organization_id = %s",
+                    (self.org,),
+                )
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute("UPDATE meter_anomalies SET observed_kwh = expected_kwh WHERE organization_id = %s",
+                            (self.org,))
+
+
+if __name__ == "__main__":
+    unittest.main()

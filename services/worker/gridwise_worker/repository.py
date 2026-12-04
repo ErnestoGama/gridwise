@@ -1,9 +1,10 @@
 """PostgreSQL access for baseline runs (psycopg 3).
 
 The worker reads meters, readings and spike flags written by the API and
-writes ``meter_baselines`` / ``meter_baseline_slots``. The schema belongs to
-the API's EF Core migrations (``AddMeterBaselines``); this module never
-creates or alters tables.
+writes ``meter_baselines`` / ``meter_baseline_slots`` and
+``anomaly_evaluations`` / ``meter_anomalies``. The schema belongs to the API's
+EF Core migrations (``AddMeterBaselines``, ``AddAnomalies``); this module
+never creates or alters tables.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from decimal import Decimal
 
 import psycopg
 
+from .anomalies import Anomaly, BaselineRef, Evaluation, SlotStats
 from .baselines import Baseline, Reading
 
 
@@ -143,3 +145,128 @@ def _insert_slots(cur: psycopg.Cursor, baseline_id, baseline: Baseline) -> None:
                 (baseline_id, slot.day_type, slot.slot_minute, slot.sample_count,
                  slot.median_kwh, slot.p10_kwh, slot.p90_kwh)
             )
+
+
+def find_baseline(
+    conn: psycopg.Connection, meter: MeterRow, before: datetime, rule_version: int
+) -> BaselineRef | None:
+    """Latest baseline of the meter's current interval whose window ended by ``before``.
+
+    A day is never compared with a baseline that contains its own readings.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id::text, source_digest, interval_minutes FROM meter_baselines "
+            "WHERE organization_id = %s AND meter_id = %s AND rule_version = %s "
+            "AND interval_minutes = %s AND window_end <= %s ORDER BY window_end DESC LIMIT 1",
+            (meter.organization_id, meter.id, rule_version, meter.interval_minutes, before),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        baseline_id, digest, interval = row
+        cur.execute(
+            "SELECT day_type, slot_minute, median_kwh, p90_kwh FROM meter_baseline_slots "
+            "WHERE baseline_id = %s AND median_kwh IS NOT NULL",
+            (baseline_id,),
+        )
+        slots = {(r[0], r[1]): SlotStats(Decimal(r[2]), Decimal(r[3])) for r in cur.fetchall()}
+    return BaselineRef(id=baseline_id, source_digest=digest.strip(), interval_minutes=interval, slots=slots)
+
+
+def save_evaluation(
+    conn: psycopg.Connection, organization_id: str, evaluation: Evaluation, now: datetime
+) -> tuple[str, int, int]:
+    """Store an evaluation and its anomalies.
+
+    Returns ``(outcome, raised, superseded)`` where outcome is ``created``,
+    ``updated`` or ``unchanged``. Runs in one transaction; the unique
+    ``(meter_id, local_date, rule_version)`` index decides between concurrent
+    workers. On a changed day, anomalies found again unchanged are kept as
+    they are, the others are marked superseded (never deleted) and new ones
+    are inserted.
+    """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO anomaly_evaluations (id, organization_id, meter_id, local_date, rule_version, baseline_id, "
+            "time_zone, day_start, day_end, expected_readings, compared_readings, unknown_readings, "
+            "excluded_readings, anomaly_count, source_digest, evaluated_at, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (meter_id, local_date, rule_version) DO NOTHING RETURNING id",
+            (
+                uuid7(), organization_id, evaluation.meter_id, evaluation.local_date, evaluation.rule_version,
+                evaluation.baseline_id, evaluation.time_zone, evaluation.day_start, evaluation.day_end,
+                evaluation.expected_readings, evaluation.compared_readings, evaluation.unknown_readings,
+                evaluation.excluded_readings, len(evaluation.anomalies), evaluation.source_digest, now, now, now,
+            ),
+        )
+        row = cur.fetchone()
+        if row is not None:
+            for anomaly in evaluation.anomalies:
+                _insert_anomaly(cur, organization_id, row[0], evaluation, anomaly, now)
+            return "created", len(evaluation.anomalies), 0
+
+        cur.execute(
+            "SELECT id, source_digest FROM anomaly_evaluations "
+            "WHERE organization_id = %s AND meter_id = %s AND local_date = %s AND rule_version = %s FOR UPDATE",
+            (organization_id, evaluation.meter_id, evaluation.local_date, evaluation.rule_version),
+        )
+        evaluation_id, digest = cur.fetchone()
+        if digest == evaluation.source_digest:
+            return "unchanged", 0, 0
+
+        cur.execute(
+            "SELECT id, kind, severity, starts_at, ends_at, reading_count, observed_kwh, expected_kwh, upper_kwh "
+            "FROM meter_anomalies WHERE organization_id = %s AND meter_id = %s AND evaluation_id = %s "
+            "AND superseded_at IS NULL FOR UPDATE",
+            (organization_id, evaluation.meter_id, evaluation_id),
+        )
+        current = {
+            _anomaly_key(Anomaly(r[1], r[2], r[3], r[4], r[5], Decimal(r[6]), Decimal(r[7]), Decimal(r[8]))): r[0]
+            for r in cur.fetchall()
+        }
+        wanted = {_anomaly_key(a): a for a in evaluation.anomalies}
+        stale = [anomaly_id for key, anomaly_id in current.items() if key not in wanted]
+        fresh = [a for key, a in wanted.items() if key not in current]
+        if stale:
+            # Before the inserts: a replacement may start at the same instant.
+            cur.execute(
+                "UPDATE meter_anomalies SET superseded_at = %s, updated_at = %s WHERE id = ANY(%s)",
+                (now, now, stale),
+            )
+        for anomaly in fresh:
+            _insert_anomaly(cur, organization_id, evaluation_id, evaluation, anomaly, now)
+        cur.execute(
+            "UPDATE anomaly_evaluations SET baseline_id = %s, time_zone = %s, day_start = %s, day_end = %s, "
+            "expected_readings = %s, compared_readings = %s, unknown_readings = %s, excluded_readings = %s, "
+            "anomaly_count = %s, source_digest = %s, evaluated_at = %s, updated_at = %s WHERE id = %s",
+            (
+                evaluation.baseline_id, evaluation.time_zone, evaluation.day_start, evaluation.day_end,
+                evaluation.expected_readings, evaluation.compared_readings, evaluation.unknown_readings,
+                evaluation.excluded_readings, len(evaluation.anomalies), evaluation.source_digest, now, now,
+                evaluation_id,
+            ),
+        )
+        return "updated", len(fresh), len(stale)
+
+
+def _anomaly_key(a: Anomaly) -> tuple:
+    return (
+        a.kind, a.severity, a.starts_at, a.ends_at, a.reading_count,
+        a.observed_kwh.normalize(), a.expected_kwh.normalize(), a.upper_kwh.normalize(),
+    )
+
+
+def _insert_anomaly(cur: psycopg.Cursor, organization_id: str, evaluation_id, evaluation: Evaluation,
+                    anomaly: Anomaly, now: datetime) -> None:
+    cur.execute(
+        "INSERT INTO meter_anomalies (id, organization_id, meter_id, evaluation_id, kind, severity, rule_version, "
+        "local_date, starts_at, ends_at, reading_count, observed_kwh, expected_kwh, upper_kwh, detected_at, "
+        "superseded_at, created_at, updated_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s)",
+        (
+            uuid7(), organization_id, evaluation.meter_id, evaluation_id, anomaly.kind, anomaly.severity,
+            evaluation.rule_version, evaluation.local_date, anomaly.starts_at, anomaly.ends_at,
+            anomaly.reading_count, anomaly.observed_kwh, anomaly.expected_kwh, anomaly.upper_kwh, now, now, now,
+        ),
+    )
