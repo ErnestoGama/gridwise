@@ -1,0 +1,11 @@
+# Python lint settings for services/worker and packages/fixtures.
+target-version = "py311"
+line-length = 120
+src = ["services/worker", "packages/fixtures"]
+
+[lint]
+select = ["E", "F", "W", "I", "B"]
+
+[lint.per-file-ignores]
+# Tests keep SQL statements and expected tuples on one line.
+"**/tests/**" = ["E501"]
