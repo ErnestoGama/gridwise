@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  api:
+    name: API build, format and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Restore
+        run: dotnet restore tests/GridWise.Api.Tests/GridWise.Api.Tests.csproj
+      - name: Format
+        run: |
+          dotnet format services/api/GridWise.Api.csproj --verify-no-changes --no-restore
+          dotnet format tests/GridWise.Api.Tests/GridWise.Api.Tests.csproj --verify-no-changes --no-restore
+      - name: Test
+        run: dotnet test tests/GridWise.Api.Tests/GridWise.Api.Tests.csproj --no-restore --logger "console;verbosity=normal"
+
+  worker:
+    name: Worker tests on TimescaleDB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      timescaledb:
+        image: timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_USER: gridwise
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: gridwise
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gridwise"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: gridwise
+      PGPASSWORD: ci-only-password
+      PGDATABASE: gridwise
+      GRIDWISE_TEST_DATABASE_URL: postgresql://gridwise:ci-only-password@127.0.0.1:5432/gridwise
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: services/worker/pyproject.toml
+      - name: Install dotnet-ef
+        run: dotnet tool install --global dotnet-ef --version 9.0.0
+      - name: Apply the API's EF Core migrations
+        env:
+          # Read by Program.cs at startup; dotnet-ef only needs them to be set.
+          ConnectionStrings__Postgres: Host=127.0.0.1;Database=gridwise;Username=gridwise;Password=ci-only-password
+          ConnectionStrings__Redis: 127.0.0.1:6379
+        run: |
+          dotnet ef migrations script --project services/api --startup-project services/api --output "$RUNNER_TEMP/schema.sql"
+          sed -i '1s/^\xEF\xBB\xBF//' "$RUNNER_TEMP/schema.sql"
+          psql -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/schema.sql"
+      - name: Install worker
+        run: pip install -e 'services/worker[test]'
+      - name: Test (incl. database tests)
+        working-directory: services/worker
+        run: python -m pytest -q -rs
+
+  fixtures:
+    name: Fixture generator tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/fixtures
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install
+        run: pip install -e . 'pytest>=8'
+      - name: Test
+        run: python -m pytest -q
+
+  web:
+    name: Web typecheck, test and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build

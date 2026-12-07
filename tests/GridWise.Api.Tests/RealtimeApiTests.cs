@@ -90,7 +90,10 @@ public sealed class RealtimeApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var readings = slots
             .Select(s => new
             {
-                meterId, sequence = day * 1000 + s, readingStart = Base.AddDays(day).AddMinutes(15 * s), energyKwh = 1.5m + s,
+                meterId,
+                sequence = day * 1000 + s,
+                readingStart = Base.AddDays(day).AddMinutes(15 * s),
+                energyKwh = 1.5m + s,
             })
             .ToArray();
         var response = await admin.PostAsJsonAsync($"/v1/organizations/{organizationId}/telemetry/batches", new { readings });

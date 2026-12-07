@@ -261,7 +261,13 @@ public static class TelemetryEndpoints
             .Where(b => b.OrganizationId == organizationId && b.Id == batchId)
             .Select(b => new
             {
-                b.Id, b.ReceivedCount, b.InsertedCount, b.DuplicateCount, b.IdempotencyKey, b.SubmittedByUserId, b.ReceivedAt,
+                b.Id,
+                b.ReceivedCount,
+                b.InsertedCount,
+                b.DuplicateCount,
+                b.IdempotencyKey,
+                b.SubmittedByUserId,
+                b.ReceivedAt,
             })
             .SingleOrDefaultAsync(ct);
         if (batch is null)
