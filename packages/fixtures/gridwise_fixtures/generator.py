@@ -185,7 +185,7 @@ def _plan_edge_cases(rng: random.Random, fx: FixtureSet) -> dict[str, dict]:
     per_day = n // opts.days
     lo, hi = per_day, n - per_day - GAP_INTERVALS
 
-    for kind, meter in zip(EDGE_CASE_CHECKS, meters):
+    for kind, meter in zip(EDGE_CASE_CHECKS, meters, strict=True):
         entry = {"type": kind, "meter_id": meter.id, "caught_by": EDGE_CASE_CHECKS[kind]}
         if kind == "overnight_anomaly":
             tz = ZoneInfo(next(b["time_zone"] for b in fx.buildings if b["id"] == meter.building_id))

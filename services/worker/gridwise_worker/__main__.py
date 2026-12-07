@@ -69,7 +69,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--date", type=_date, default=None,
         help="first local date to evaluate, on each building's wall clock (default: yesterday, UTC date)",
     )
-    anomalies.add_argument("--days", type=_days, default=1, help=f"number of dates from --date, 1-{MAX_DAYS} (default 1)")
+    anomalies.add_argument(
+        "--days", type=_days, default=1, help=f"number of dates from --date, 1-{MAX_DAYS} (default 1)"
+    )
     anomalies.add_argument("--organization", type=_organization, default=None, help="only this organization's meters")
     return parser
 
