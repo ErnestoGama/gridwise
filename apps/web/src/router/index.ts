@@ -4,10 +4,12 @@ import { useSessionStore } from '@/stores/session'
 import AlertDetailView from '@/views/AlertDetailView.vue'
 import AlertsView from '@/views/AlertsView.vue'
 import BuildingDetailView from '@/views/BuildingDetailView.vue'
+import BuildingScenariosView from '@/views/BuildingScenariosView.vue'
 import BuildingsView from '@/views/BuildingsView.vue'
 import CostReportView from '@/views/CostReportView.vue'
 import LiveDashboardView from '@/views/LiveDashboardView.vue'
 import LoginView from '@/views/LoginView.vue'
+import ScenarioView from '@/views/ScenarioView.vue'
 import StatusView from '@/views/StatusView.vue'
 
 declare module 'vue-router' {
@@ -44,6 +46,18 @@ const router = createRouter({
       path: '/organizations/:organizationId/buildings/:buildingId/costs',
       name: 'building-costs',
       component: CostReportView,
+      props: true,
+    },
+    {
+      path: '/organizations/:organizationId/buildings/:buildingId/scenarios',
+      name: 'building-scenarios',
+      component: BuildingScenariosView,
+      props: true,
+    },
+    {
+      path: '/organizations/:organizationId/scenarios/:scenarioId',
+      name: 'scenario',
+      component: ScenarioView,
       props: true,
     },
     {

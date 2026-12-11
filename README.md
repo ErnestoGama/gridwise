@@ -102,7 +102,7 @@ gridwise/
 | Week 3 | **Data quality & live dashboard** — Deduplicate readings, flag gaps and spikes, add SignalR hub, add live dashboard | ✅ Done |
 | Week 4 | **Tariffs & costs** — Add time-of-use tariff model, calculate energy costs with tests, add cost report | ✅ Done |
 | Week 5 | **Anomalies & alerts** — Compute baselines in the worker, add deterministic anomaly rules, raise alerts from anomalies, add acknowledgment workflow, add alerts inbox | ✅ Done |
-| Week 6 | **Scenarios & AI** — Add versioned energy scenarios, add scenario comparison, add explanation adapter with mock model and evidence checks | Planned |
+| Week 6 | **Scenarios & AI** — Add versioned energy scenarios, add scenario comparison, add explanation adapter with mock model and evidence checks | ✅ Done |
 | Week 7 | **Release** — Add load and security tests, add build and test workflow, add setup guide, demo script and runbooks | Planned |
 
 ## Documentation

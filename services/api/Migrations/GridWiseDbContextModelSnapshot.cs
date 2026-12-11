@@ -583,6 +583,111 @@ namespace GridWise.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GridWise.Api.Explanations.AlertExplanation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlertId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidence");
+
+                    b.Property<string>("EvidenceDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("evidence_digest")
+                        .IsFixedLength();
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model_name");
+
+                    b.Property<string>("ModelVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("model_version");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_alert_explanations");
+
+                    b.HasIndex("RequestedByUserId")
+                        .HasDatabaseName("ix_alert_explanations_requested_by_user_id");
+
+                    b.HasIndex("OrganizationId", "CreatedAt")
+                        .HasDatabaseName("ix_alert_explanations_organization_created_at");
+
+                    b.HasIndex("OrganizationId", "MeterId", "AlertId", "CreatedAt")
+                        .HasDatabaseName("ix_alert_explanations_alert_created_at");
+
+                    b.HasIndex("AlertId", "EvidenceDigest", "ModelName", "ModelVersion", "PromptVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_explanations_source");
+
+                    b.ToTable("alert_explanations", t =>
+                        {
+                            t.HasCheckConstraint("ck_alert_explanations_digest", "evidence_digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_alert_explanations_json", "jsonb_typeof(evidence) = 'array' AND jsonb_typeof(content) = 'object'");
+
+                            t.HasCheckConstraint("ck_alert_explanations_model", "char_length(model_name) BETWEEN 1 AND 100 AND char_length(model_version) BETWEEN 1 AND 50 AND char_length(prompt_version) BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("ck_alert_explanations_status", "status IN ('draft')");
+
+                            t.HasCheckConstraint("ck_alert_explanations_tokens", "input_tokens >= 0 AND output_tokens >= 0");
+                        });
+                });
+
             modelBuilder.Entity("GridWise.Api.Identity.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -721,6 +826,195 @@ namespace GridWise.Api.Migrations
                     b.ToTable("organizations", t =>
                         {
                             t.HasCheckConstraint("ck_organizations_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.Scenario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuildingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("building_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<int>("LatestVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("latest_version");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_scenarios");
+
+                    b.HasAlternateKey("OrganizationId", "Id")
+                        .HasName("ak_scenarios_organization_id_id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_scenarios_created_by_user_id");
+
+                    b.HasIndex("OrganizationId", "BuildingId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ux_scenarios_organization_building_name");
+
+                    b.HasIndex("OrganizationId", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_scenarios_organization_created_at");
+
+                    b.ToTable("scenarios", t =>
+                        {
+                            t.HasCheckConstraint("ck_scenarios_latest_version", "latest_version >= 1");
+
+                            t.HasCheckConstraint("ck_scenarios_name", "char_length(name) BETWEEN 1 AND 120 AND name = btrim(name)");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.ScenarioChange", b =>
+                {
+                    b.Property<Guid>("ScenarioVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scenario_version_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<int>("DaysMask")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_mask");
+
+                    b.Property<int>("EndMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("end_minute");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("Percent")
+                        .HasColumnType("integer")
+                        .HasColumnName("percent");
+
+                    b.Property<int?>("ShiftMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("shift_minutes");
+
+                    b.Property<int>("StartMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("start_minute");
+
+                    b.HasKey("ScenarioVersionId", "Position")
+                        .HasName("pk_scenario_changes");
+
+                    b.ToTable("scenario_changes", t =>
+                        {
+                            t.HasCheckConstraint("ck_scenario_changes_days_mask", "days_mask BETWEEN 1 AND 127");
+
+                            t.HasCheckConstraint("ck_scenario_changes_kind", "kind IN ('shift_load', 'reduce_load')");
+
+                            t.HasCheckConstraint("ck_scenario_changes_percent", "percent BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_scenario_changes_position", "position BETWEEN 0 AND 9");
+
+                            t.HasCheckConstraint("ck_scenario_changes_shape", "(kind = 'shift_load' AND shift_minutes IS NOT NULL AND shift_minutes <> 0 AND shift_minutes % 15 = 0 AND start_minute + shift_minutes >= 0 AND end_minute + shift_minutes <= 1440) OR (kind = 'reduce_load' AND shift_minutes IS NULL)");
+
+                            t.HasCheckConstraint("ck_scenario_changes_window", "start_minute >= 0 AND end_minute <= 1440 AND start_minute < end_minute AND start_minute % 15 = 0 AND end_minute % 15 = 0");
+                        });
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.ScenarioVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("content_digest")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<Guid>("ScenarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scenario_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_scenario_versions");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_scenario_versions_created_by_user_id");
+
+                    b.HasIndex("OrganizationId", "ScenarioId")
+                        .HasDatabaseName("ix_scenario_versions_organization_scenario");
+
+                    b.HasIndex("ScenarioId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ux_scenario_versions_scenario_version");
+
+                    b.ToTable("scenario_versions", t =>
+                        {
+                            t.HasCheckConstraint("ck_scenario_versions_digest", "content_digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_scenario_versions_note", "note IS NULL OR (char_length(note) BETWEEN 1 AND 500)");
+
+                            t.HasCheckConstraint("ck_scenario_versions_period", "period_to >= period_from AND period_to - period_from < 92");
+
+                            t.HasCheckConstraint("ck_scenario_versions_version", "version >= 1");
                         });
                 });
 
@@ -1344,6 +1638,28 @@ namespace GridWise.Api.Migrations
                     b.Navigation("Baseline");
                 });
 
+            modelBuilder.Entity("GridWise.Api.Explanations.AlertExplanation", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "RequestedBy")
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alert_explanations_users_requested_by");
+
+                    b.HasOne("GridWise.Api.Alerts.Alert", "Alert")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "AlertId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alert_explanations_alerts");
+
+                    b.Navigation("Alert");
+
+                    b.Navigation("RequestedBy");
+                });
+
             modelBuilder.Entity("GridWise.Api.Identity.Membership", b =>
                 {
                     b.HasOne("GridWise.Api.Identity.Organization", "Organization")
@@ -1363,6 +1679,58 @@ namespace GridWise.Api.Migrations
                     b.Navigation("Organization");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.Scenario", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_scenarios_users_created_by");
+
+                    b.HasOne("GridWise.Api.Sites.Building", "Building")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BuildingId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_scenarios_buildings_organization_id_building_id");
+
+                    b.Navigation("Building");
+
+                    b.Navigation("CreatedBy");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.ScenarioChange", b =>
+                {
+                    b.HasOne("GridWise.Api.Scenarios.ScenarioVersion", null)
+                        .WithMany("Changes")
+                        .HasForeignKey("ScenarioVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_scenario_changes_scenario_versions");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.ScenarioVersion", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_scenario_versions_users_created_by");
+
+                    b.HasOne("GridWise.Api.Scenarios.Scenario", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ScenarioId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_scenario_versions_scenarios");
+
+                    b.Navigation("CreatedBy");
                 });
 
             modelBuilder.Entity("GridWise.Api.Sites.Building", b =>
@@ -1511,6 +1879,11 @@ namespace GridWise.Api.Migrations
             modelBuilder.Entity("GridWise.Api.Identity.Organization", b =>
                 {
                     b.Navigation("Memberships");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Scenarios.ScenarioVersion", b =>
+                {
+                    b.Navigation("Changes");
                 });
 
             modelBuilder.Entity("GridWise.Api.Sites.Building", b =>

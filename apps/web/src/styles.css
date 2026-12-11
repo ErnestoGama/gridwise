@@ -434,3 +434,106 @@ fieldset {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.scenario-form {
+  max-width: 48rem;
+}
+
+fieldset {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+}
+
+legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+textarea {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #8c959f;
+  border-radius: 4px;
+  font: inherit;
+}
+
+textarea[aria-invalid='true'] {
+  border-color: #cf222e;
+}
+
+.change {
+  background: #fff;
+}
+
+.change-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0 1rem;
+}
+
+.change-grid > div {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+}
+
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+}
+
+.day {
+  font-weight: 400;
+}
+
+button.secondary {
+  border-color: #12355b;
+  background: #fff;
+  color: #12355b;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.versions ol {
+  padding-left: 1.5rem;
+}
+
+.versions [aria-current='page'] {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.change-list li,
+.versions li {
+  margin: 0.25rem 0;
+}
+
+.note {
+  white-space: pre-line;
+  padding-left: 0.75rem;
+  border-left: 3px solid #d0d7de;
+}
+
+.tile-good {
+  border-color: #1a7f37;
+  background: #dafbe1;
+}
+
+.tile-sub {
+  display: block;
+  color: #57606a;
+  font-size: 0.875rem;
+}
+
+.digest code {
+  overflow-wrap: anywhere;
+}
