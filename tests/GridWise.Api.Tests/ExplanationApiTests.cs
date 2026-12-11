@@ -45,7 +45,7 @@ public sealed class ExplanationApiTests
     }
 
     /// <summary>Baseline, evaluation, anomaly, alert and readings the way the worker and ingestion store them.</summary>
-    private static async Task<Guid> AddAlertAsync(ApiFactory factory, string serial = "GW-HH-MAIN-01")
+    internal static async Task<Guid> AddAlertAsync(ApiFactory factory, string serial = "GW-HH-MAIN-01")
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GridWiseDbContext>();

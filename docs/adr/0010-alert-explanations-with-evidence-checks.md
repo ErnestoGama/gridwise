@@ -37,7 +37,12 @@ data.
    or invisible format characters, non-ASCII digits or links. Every number in
    a point must appear in the evidence that point cites; every number in the
    summary in evidence cited by some point (compared by value, so `01:00`
-   matches `1` and `0`, `8.50` matches `8.5`). Any issue refuses the whole
+   matches `1` and `0`, `8.50` matches `8.5`). Where the text says what a
+   number is, it must be that: an amount followed by `kWh` must equal a cited
+   energy value (never an `unknown` slot, a count or a date), a clock time
+   `HH:MM` must equal a cited time, and nothing may be written as negative.
+   Without this the `00` of a cited `03:00` would let a reply call an unknown
+   usual level "0 kWh". Any issue refuses the whole
    reply: `502 model_output_invalid` with the issue codes and paths, nothing
    stored, the codes logged.
 4. **Drafts, stored once.** Accepted replies are stored in

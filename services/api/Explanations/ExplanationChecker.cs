@@ -262,27 +262,51 @@ public static partial class ExplanationChecker
     /// <summary>
     /// True when every number in <paramref name="text"/> equals a number in
     /// one of the <paramref name="cited"/> evidence values (by value, so
-    /// <c>01</c> matches <c>1</c> and <c>8.50</c> matches <c>8.5</c>).
+    /// <c>01</c> matches <c>1</c> and <c>8.50</c> matches <c>8.5</c>), and
+    /// stricter where the text says what the number is: an amount followed by
+    /// <c>kWh</c> must equal a cited energy value (<c>*_kwh</c>, never an
+    /// <c>unknown</c> slot), a clock time <c>HH:MM</c> must equal a cited
+    /// time, and no number may be written as negative (no evidence is).
+    /// Without this, the <c>00</c> of a cited <c>03:00</c> would let a point
+    /// call an unknown usual level "0 kWh".
     /// </summary>
     public static bool NumbersAreCited(string text, IEnumerable<string> cited, IReadOnlyList<EvidenceItem> evidence)
     {
         var allowed = new HashSet<decimal>();
+        var energy = new HashSet<decimal>();
+        var times = new HashSet<string>(StringComparer.Ordinal);
         var byId = evidence.ToDictionary(e => e.Id, StringComparer.Ordinal);
         foreach (var id in cited)
         {
-            foreach (var value in byId[id].Values.Values)
+            foreach (var (key, value) in byId[id].Values)
             {
                 allowed.UnionWith(Numbers(value));
+                if (key.EndsWith("_kwh", StringComparison.Ordinal))
+                {
+                    energy.UnionWith(Numbers(value));
+                }
+                if (ClockPattern().Match(value) is { Success: true } clock && clock.Length == value.Length)
+                {
+                    times.Add(Clock(clock));
+                }
             }
         }
-        return Numbers(text).All(allowed.Contains);
+        return !NegativePattern().IsMatch(text)
+            && Numbers(text).All(allowed.Contains)
+            && EnergyPattern().Matches(text).All(m => energy.Contains(ParseNumber(m.Groups[1].Value)))
+            && ClockPattern().Matches(text).All(m => times.Contains(Clock(m)));
     }
 
     public static IEnumerable<decimal> Numbers(string text) =>
-        NumberPattern().Matches(text).Select(m =>
-            decimal.TryParse(m.Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var d)
-                ? d
-                : decimal.MinusOne);
+        NumberPattern().Matches(text).Select(m => ParseNumber(m.Value));
+
+    private static decimal ParseNumber(string value) =>
+        decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var d)
+            ? d
+            : decimal.MinusOne;
+
+    // "1:00" and "01:00" are the same time.
+    private static string Clock(Match m) => $"{int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture):00}:{m.Groups[2].Value}";
 
     // Unexpected field names come from the model: keep them short and printable in the issue path.
     private static string SafeName(string name)
@@ -293,6 +317,16 @@ public static partial class ExplanationChecker
 
     [GeneratedRegex(@"[0-9]+(?:\.[0-9]+)?")]
     private static partial Regex NumberPattern();
+
+    [GeneratedRegex(@"(?i)([0-9]+(?:\.[0-9]+)?)\s*kwh\b")]
+    private static partial Regex EnergyPattern();
+
+    [GeneratedRegex(@"(?<![0-9.:])([0-9]{1,2}):([0-9]{2})(?![0-9])")]
+    private static partial Regex ClockPattern();
+
+    // A minus sign (hyphen or U+2212) before a number that is not part of a range like 01:00-05:00.
+    [GeneratedRegex(@"(?<![0-9A-Za-z])[-\u2212][0-9]")]
+    private static partial Regex NegativePattern();
 
     [GeneratedRegex(@"(?i)\b(?:https?://|www\.|mailto:|javascript:)")]
     private static partial Regex LinkPattern();
