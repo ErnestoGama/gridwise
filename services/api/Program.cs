@@ -5,6 +5,7 @@ using GridWise.Api.Data;
 using GridWise.Api.Http;
 using GridWise.Api.Identity;
 using GridWise.Api.Realtime;
+using GridWise.Api.Scenarios;
 using GridWise.Api.Seeding;
 using GridWise.Api.Sites;
 using GridWise.Api.Tariffs;
@@ -94,6 +95,7 @@ app.MapReadingEndpoints();
 app.MapTariffEndpoints();
 app.MapCostEndpoints();
 app.MapAlertEndpoints();
+app.MapScenarioEndpoints();
 app.MapHub<TelemetryHub>(TelemetryHub.Path, options =>
 {
     // A connection outlives its HTTP request; close it when the session cookie expires.
