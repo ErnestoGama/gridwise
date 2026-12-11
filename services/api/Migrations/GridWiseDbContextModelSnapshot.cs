@@ -583,6 +583,111 @@ namespace GridWise.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GridWise.Api.Explanations.AlertExplanation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlertId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidence");
+
+                    b.Property<string>("EvidenceDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("evidence_digest")
+                        .IsFixedLength();
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<Guid>("MeterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meter_id");
+
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model_name");
+
+                    b.Property<string>("ModelVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("model_version");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_alert_explanations");
+
+                    b.HasIndex("RequestedByUserId")
+                        .HasDatabaseName("ix_alert_explanations_requested_by_user_id");
+
+                    b.HasIndex("OrganizationId", "CreatedAt")
+                        .HasDatabaseName("ix_alert_explanations_organization_created_at");
+
+                    b.HasIndex("OrganizationId", "MeterId", "AlertId", "CreatedAt")
+                        .HasDatabaseName("ix_alert_explanations_alert_created_at");
+
+                    b.HasIndex("AlertId", "EvidenceDigest", "ModelName", "ModelVersion", "PromptVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_explanations_source");
+
+                    b.ToTable("alert_explanations", t =>
+                        {
+                            t.HasCheckConstraint("ck_alert_explanations_digest", "evidence_digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_alert_explanations_json", "jsonb_typeof(evidence) = 'array' AND jsonb_typeof(content) = 'object'");
+
+                            t.HasCheckConstraint("ck_alert_explanations_model", "char_length(model_name) BETWEEN 1 AND 100 AND char_length(model_version) BETWEEN 1 AND 50 AND char_length(prompt_version) BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("ck_alert_explanations_status", "status IN ('draft')");
+
+                            t.HasCheckConstraint("ck_alert_explanations_tokens", "input_tokens >= 0 AND output_tokens >= 0");
+                        });
+                });
+
             modelBuilder.Entity("GridWise.Api.Identity.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1531,6 +1636,28 @@ namespace GridWise.Api.Migrations
                         .HasConstraintName("fk_meter_baseline_slots_meter_baselines_baseline_id");
 
                     b.Navigation("Baseline");
+                });
+
+            modelBuilder.Entity("GridWise.Api.Explanations.AlertExplanation", b =>
+                {
+                    b.HasOne("GridWise.Api.Identity.AppUser", "RequestedBy")
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alert_explanations_users_requested_by");
+
+                    b.HasOne("GridWise.Api.Alerts.Alert", "Alert")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MeterId", "AlertId")
+                        .HasPrincipalKey("OrganizationId", "MeterId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_alert_explanations_alerts");
+
+                    b.Navigation("Alert");
+
+                    b.Navigation("RequestedBy");
                 });
 
             modelBuilder.Entity("GridWise.Api.Identity.Membership", b =>

@@ -1,5 +1,6 @@
 using GridWise.Api.Alerts;
 using GridWise.Api.Analytics;
+using GridWise.Api.Explanations;
 using GridWise.Api.Identity;
 using GridWise.Api.Scenarios;
 using GridWise.Api.Sites;
@@ -30,6 +31,7 @@ public sealed class GridWiseDbContext(DbContextOptions<GridWiseDbContext> option
     public DbSet<MeterAnomaly> MeterAnomalies => Set<MeterAnomaly>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
+    public DbSet<AlertExplanation> AlertExplanations => Set<AlertExplanation>();
     public DbSet<Scenario> Scenarios => Set<Scenario>();
     public DbSet<ScenarioVersion> ScenarioVersions => Set<ScenarioVersion>();
     public DbSet<ScenarioChange> ScenarioChanges => Set<ScenarioChange>();

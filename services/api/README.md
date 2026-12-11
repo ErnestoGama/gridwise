@@ -10,6 +10,8 @@ domain data (see [ADR 0001](../../docs/adr/0001-vue-dotnet-stack-and-meter-gener
 | `ConnectionStrings__Postgres` | `Host=localhost;Port=5432;Database=gridwise;Username=gridwise;Password=<from .env>` |
 | `ConnectionStrings__Redis` | `localhost:6379` |
 | `GRIDWISE_DEMO_PASSWORD` | Only for `seed-demo`; at least 12 characters |
+| `Ai__ExplanationModel` | `mock` (default, deterministic, offline) or `off` |
+| `Ai__DailyTokenBudget` | Explanation tokens per organization and UTC day; default `20000`, `0` = no limit |
 
 ## Commands
 
@@ -309,6 +311,30 @@ member can read alerts (operator+); other organizations' alerts are not found.
   move the status does not allow is `409 invalid_transition`; bad input is
   `422` by field. Rules: [ADR 0008](../../docs/adr/0008-alert-acknowledgment-workflow.md).
 
+### Explanations
+
+A model can write a short explanation of an alert, grounded in the alert's
+own numbers ([ADR 0010](../../docs/adr/0010-alert-explanations-with-evidence-checks.md)).
+Operators and above of the alert's organization:
+
+- `POST /v1/organizations/{id}/alerts/{alertId}/explanations` builds the
+  evidence (`E1` anomaly, `E2` day coverage, then each reading of the anomaly
+  with its baseline slot median and p90), sends it with the prompt
+  `alert-explanation.v1` to the configured model and checks the reply: exactly
+  `summary` + 1–6 `points`, each citing 1–5 existing evidence IDs, every
+  number taken from the cited evidence, no links or invisible characters.
+  `201 { "created": true, "explanation": … }` with the summary, points,
+  evidence, `evidenceDigest`, `model`, `promptVersion`, tokens, `requestedBy`
+  and a fixed `caveat`. The same evidence, model and prompt return the stored
+  draft (`200`, `created: false`). Errors: `502 model_output_invalid` (issue
+  codes in `fields.output`, nothing stored), `503 model_unavailable`,
+  `429 budget_exceeded`.
+- `GET …/explanations` lists the alert's drafts newest first (at most 20);
+  `GET …/explanations/{explanationId}` returns one.
+
+Drafts are advice: nothing else changes. Logs carry IDs, model, token counts
+and issue codes, never the text.
+
 ## Errors
 
 Every error uses one envelope; `requestId` matches the `X-Request-ID` response
@@ -379,3 +405,9 @@ at 1) to `alerts`, replaces the status/resolution/state checks, and creates
 refuses updates and deletes). `Down` refuses while any alert holds operator
 work.
 `Down` drops the table and the alternate key; anomalies are kept.
+
+Migration `AddAlertExplanations` creates `alert_explanations` (draft
+explanations with their evidence as jsonb, its SHA-256, model, model version,
+prompt version and tokens; composite key to the alert of the same meter and
+organization; unique per alert, evidence digest, model and prompt; a trigger
+refuses updates and deletes). `Down` drops the table and the trigger function.

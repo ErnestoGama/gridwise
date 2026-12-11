@@ -1,6 +1,7 @@
 # Week 06 acceptance cases — Scenarios and AI explanations
 
-Plan weeks 9–10. Decisions: [ADR 0009](../adr/0009-versioned-schedule-scenarios.md).
+Plan weeks 9–10. Decisions: [ADR 0009](../adr/0009-versioned-schedule-scenarios.md),
+[ADR 0010](../adr/0010-alert-explanations-with-evidence-checks.md).
 
 ## Versioned scenarios (API)
 
@@ -44,3 +45,17 @@ Plan weeks 9–10. Decisions: [ADR 0009](../adr/0009-versioned-schedule-scenario
 | AC-06.21 | Editing starts from the shown version and saves with the latest version loaded as `baseVersion`; identical content reports that nothing was saved; 409 `stale_version` keeps the draft and offers a reload, after which the save succeeds | browser checks |
 | AC-06.22 | Unknown or foreign scenarios show "Scenario not found"; the pages fit a 390 px screen | browser checks |
 
+## AI explanations of alerts
+
+| ID | Case | Check |
+|---|---|---|
+| AC-06.23 | Evidence is built from stored numbers only and numbered E1 (anomaly), E2 (coverage), then one item per reading of the anomaly with its baseline slot; slots without statistics are `unknown`; the same facts give the same JSON and digest; at most 96 readings, the rest counted | `Evidence_is_numbered…`, `Long_anomalies_keep…` |
+| AC-06.24 | The mock model is deterministic and its reply passes the checks | `The_mock_model_writes…` |
+| AC-06.25 | Every number in a point appears in the evidence it cites, and every number in the summary in evidence cited by some point | `Numbers_must_come_from…` |
+| AC-06.26 | Replies that are not exactly `{summary, points[{text, evidence}]}`, cite unknown or repeated IDs, have no citation, extra or duplicate fields, links, invisible characters, non-ASCII digits or exceed the limits are refused with a code and path | `Malformed_replies_are_refused…`, `Size_limits_are_enforced` |
+| AC-06.27 | An operator asks for an explanation of an alert: `201` draft with summary, cited points, the evidence, digest, model, prompt version, who asked and the caveat; the readings are the anomaly's own, matched to slots on the building's clock | `Operators_get_a_cited_draft…`, live check on PostgreSQL 17 |
+| AC-06.28 | The same evidence, model and prompt return the stored draft (`200`, `created: false`) without a second model call, also for 8 concurrent first requests (one row) | `Operators_get_a_cited_draft…`, live check |
+| AC-06.29 | Other organizations' alerts are `404`, anonymous callers `401` | `Outsiders_and_other_organizations…`, live check |
+| AC-06.30 | A switched-off or failing model is `503 model_unavailable`; a refused reply is `502 model_output_invalid` with the issue codes; neither stores anything | `A_switched_off…`, `Output_citing_unknown_evidence…` |
+| AC-06.31 | Changed evidence asks the model again until the organization's daily token budget is used, then `429 budget_exceeded` | `New_evidence_asks_the_model_again…` |
+| AC-06.32 | Drafts belong to an alert of the same meter and organization, are append-only and checked by the database (status, digest, tokens, JSON shapes); `Down` drops the table and trigger function and a second `Up` works; logs carry IDs, model, token counts and issue codes, never the explanation text | `ExplanationSchemaTests`, live checks on PostgreSQL 17 |

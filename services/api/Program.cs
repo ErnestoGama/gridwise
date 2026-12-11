@@ -2,6 +2,7 @@ using System.Text.Json;
 using GridWise.Api.Alerts;
 using GridWise.Api.Costs;
 using GridWise.Api.Data;
+using GridWise.Api.Explanations;
 using GridWise.Api.Http;
 using GridWise.Api.Identity;
 using GridWise.Api.Realtime;
@@ -29,6 +30,16 @@ builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<OrganizationAccess>();
 builder.Services.AddScoped<DemoSeeder>();
+
+// Model adapter for alert explanations: a deterministic mock unless switched off.
+builder.Services.Configure<ExplanationOptions>(builder.Configuration.GetSection("Ai"));
+var explanationModel = builder.Configuration["Ai:ExplanationModel"] ?? "mock";
+builder.Services.AddSingleton<IExplanationModel>(explanationModel switch
+{
+    "mock" => new MockExplanationModel(),
+    "off" => new DisabledExplanationModel(),
+    _ => throw new InvalidOperationException("Ai:ExplanationModel must be mock or off."),
+});
 
 // Malformed bodies raise BadHttpRequestException so they get the error envelope in every environment.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
@@ -95,6 +106,7 @@ app.MapReadingEndpoints();
 app.MapTariffEndpoints();
 app.MapCostEndpoints();
 app.MapAlertEndpoints();
+app.MapExplanationEndpoints();
 app.MapScenarioEndpoints();
 app.MapHub<TelemetryHub>(TelemetryHub.Path, options =>
 {
