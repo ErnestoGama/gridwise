@@ -33,3 +33,14 @@ Plan weeks 9–10. Decisions: [ADR 0009](../adr/0009-versioned-schedule-scenario
 | AC-06.15 | The database refuses invalid changes (kind, days, window, percent, shift shape) and periods over 92 days with the same rules as the API | `Change_checks_use_the_shared_rules`, 7 refusals on PostgreSQL 17 |
 | AC-06.16 | Versions and changes are append-only; `Down` drops the tables and the trigger function and a second `Up` works | `Migration_matches_the_model…`, Down/re-Up on PostgreSQL 17 |
 | AC-06.17 | Logs name scenario IDs, versions and change counts only — never names or notes | live log check |
+
+## Web app
+
+| ID | Case | Check |
+|---|---|---|
+| AC-06.18 | Analysts and above reach `/organizations/:o/buildings/:b/scenarios` from the building page; the list is newest first with Show more; operators get a role notice and no link | browser checks `scen_ui.cjs` |
+| AC-06.19 | A new scenario is checked in the browser with the API's rules and messages (name, period ≤ 92 days, 1–10 changes, quarter-hour windows, percent 1–100, shift inside the day, no overlaps on a shared day, note ≤ 500) before any request; API 422 field errors land on the same inputs; 409 `scenario_name_taken` marks the name | `editor.test.ts`, browser checks |
+| AC-06.20 | `/organizations/:o/scenarios/:id?version=n` shows the version's changes in words and its comparison: measured and scenario cost, difference with its share, energy change, periods side by side, what each change matched/moved/removed, assumptions and the content digest; an unknown `version` falls back to the latest | `editor.test.ts`, browser checks |
+| AC-06.21 | Editing starts from the shown version and saves with the latest version loaded as `baseVersion`; identical content reports that nothing was saved; 409 `stale_version` keeps the draft and offers a reload, after which the save succeeds | browser checks |
+| AC-06.22 | Unknown or foreign scenarios show "Scenario not found"; the pages fit a 390 px screen | browser checks |
+

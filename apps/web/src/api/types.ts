@@ -248,3 +248,109 @@ export interface AlertDetail extends AlertSummary {
   allowedActions: AlertAction[]
   history: AlertHistoryEntry[]
 }
+
+// Mirrors ScenarioRules in the API.
+export const SCENARIO_KINDS = ['shift_load', 'reduce_load'] as const
+export type ScenarioKind = (typeof SCENARIO_KINDS)[number]
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+export type Weekday = (typeof WEEKDAYS)[number]
+
+/** One schedule change as the API stores it: times are `HH:mm` on the building's clock. */
+export interface ScenarioChange {
+  kind: ScenarioKind
+  days: Weekday[]
+  start: string
+  end: string
+  percent: number
+  /** Only for `shift_load`; negative moves load earlier. */
+  shiftMinutes: number | null
+}
+
+export interface ScenarioActor {
+  id: string
+  displayName: string
+}
+
+export interface ScenarioVersion {
+  version: number
+  from: string
+  to: string
+  note: string | null
+  contentDigest: string
+  createdBy: ScenarioActor
+  createdAt: string
+  changes: ScenarioChange[]
+}
+
+export interface ScenarioVersionSummary extends Omit<ScenarioVersion, 'changes'> {
+  changeCount: number
+}
+
+export interface ScenarioSummary {
+  id: string
+  name: string
+  buildingId: string
+  buildingName: string
+  latestVersion: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ScenarioDetail extends ScenarioSummary {
+  timeZone: string
+  createdBy: ScenarioActor
+  current: ScenarioVersion
+  /** Newest first. */
+  versions: ScenarioVersionSummary[]
+  /** Only on saves: false when the content equalled the latest version and nothing was stored. */
+  created?: boolean | null
+}
+
+export interface ComparisonTotals {
+  energyKwh: number
+  pricedEnergyKwh: number
+  unpricedEnergyKwh: number
+  cost: number
+}
+
+export interface PeriodComparison {
+  tariffId: string
+  tariffName: string
+  period: string
+  ratePerKwh: number
+  baselineEnergyKwh: number
+  scenarioEnergyKwh: number
+  baselineCost: number
+  scenarioCost: number
+}
+
+export interface ChangeEffect extends ScenarioChange {
+  position: number
+  readings: number
+  matchedKwh: number
+  movedKwh: number
+  removedKwh: number
+}
+
+/** `GET …/scenarios/{id}/comparison`: measured readings against the scenario, both priced by the building's tariffs. */
+export interface ScenarioComparison {
+  scenarioId: string
+  name: string
+  version: number
+  contentDigest: string
+  buildingId: string
+  timeZone: string
+  currency: string | null
+  from: string
+  to: string
+  windowStart: string
+  windowEnd: string
+  measuredReadings: number
+  baseline: ComparisonTotals
+  scenario: ComparisonTotals
+  /** Scenario minus baseline; the cost is rounded from the exact difference. */
+  difference: { energyKwh: number; cost: number }
+  periods: PeriodComparison[]
+  changes: ChangeEffect[]
+  assumptions: string[]
+}
